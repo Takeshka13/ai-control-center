@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #0c1118;
+  --color-card: #141d28;
+  --color-foreground: #eef4fa;
+  --color-muted-foreground: #a7b6c8;
+  --color-border: #2b3a4b;
+  --color-primary: #76e3ca;
+  --color-primary-foreground: #0a201c;
+  --color-accent: #233344;
+  --color-ring: #76e3ca;
+}
+
+@layer base {
+  body {
+    min-width: 20rem;
+    font-family: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  }
+
+  dt {
+    @apply text-xs leading-snug text-muted-foreground;
+  }
+
+  dd {
+    @apply mt-2 break-words font-mono text-lg text-foreground;
+  }
+}

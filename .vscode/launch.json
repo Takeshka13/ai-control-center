@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "AI Control Center — Rust",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/src-tauri/target/debug/ai-control-center.exe",
+      "cwd": "${workspaceFolder}/src-tauri",
+      "preLaunchTask": "Tauri: prepare debug"
+    }
+  ]
+}

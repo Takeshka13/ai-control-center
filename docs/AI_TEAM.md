@@ -1,0 +1,26 @@
+# AI team
+
+Architect is the main Codex agent. Architect owns decisions, edits and verification. The other roles are on-demand FreeLLMAPI consultants.
+
+| Role | Primary | Alternative | Scope |
+|---|---|---|---|
+| Architect | Codex | Main session | Architecture, implementation and verification |
+| Engineer | `qwen3.8-27b` | `qwen3.6-27b` | Rust, Windows APIs and state |
+| Designer | `gpt-oss-20b` | `mistral-small-3.2-24b` | React, accessibility and UX |
+| Integrator | `qwen3.5-397b` | `qwen3.8-27b` | AI APIs, MCP and AI Connect. Use the alternative while the primary is rate-limited. |
+| Inspector | `gpt-oss-120b` | `qwen3.8-27b` | Tests, defensive reviews and diagnostics |
+
+Use `gpt-oss-20b` for short specialist questions when it can cover them. The alternatives are valid catalogue identifiers and may share capacity with the primary models. Treat the live catalogue and provider responses as availability signals. Send minimal, sanitized context and validate each proposal before applying it.
+
+## Stage 1 profile checks
+
+On 2026-12-05, the MCP catalogue returned 40 available entries and contained all primary and alternative model IDs above. Four synthetic specialist prompts used a 1,024-token output budget each. Measurements are elapsed tool-call times. Output counters include reasoning where the provider reports it.
+
+| Role | Result | Elapsed | Input / output tokens | Assessment |
+|---|---|---:|---:|---|
+| Engineer | Completed, OVH | 14.54 s | 110 / 878 | Proposed serialized updates, monotonic revisions and a reversed-delivery test. Use a JavaScript-safe revision range and frontend state in place of its suggested UI atomic. |
+| Designer | Partial, OVH, length limit | 10.50 s | 119 / 1,024 | Native buttons, pressed state and per-button language were usable. Requested test assertions were missing. The dashboard uses a labeled group and updates the document language. |
+| Integrator | OVH returned HTTP 429 | 4.87 s | Unreported | No model output. MCP estimated a cooldown of approximately 24 hours at the time. The alternative was identified from the catalogue. |
+| Inspector | Completed, OVH | 8.82 s | 110 / 494 | Covered cleanup, invalid input and duplicates. Its ordering case mixed subscription acknowledgment and event delivery. A regression test should compare reversed revisions and assert the resulting state. |
+
+Architect checked that the state contract supports subscribing before an initial read, that equal and stale revisions cannot overwrite the dashboard, and that AI Connect has no listener in the foundation. The specialist tests provide one observation each and do not establish comparative quality or speed.

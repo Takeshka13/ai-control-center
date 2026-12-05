@@ -1,0 +1,52 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Vite: start",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/node_modules/vite/bin/vite.js",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "1420",
+        "--strictPort"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "NO_COLOR": "1" }
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": {
+          "regexp": "^(.*):(\\d+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^.*VITE",
+          "endsPattern": "^.*Local:\\s+http://127\\.0\\.0\\.1:1420/"
+        }
+      }
+    },
+    {
+      "label": "Tauri: build debug",
+      "type": "process",
+      "command": "cargo",
+      "args": ["build", "--locked", "--manifest-path", "src-tauri/Cargo.toml"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Tauri: prepare debug",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Vite: start", "Tauri: build debug"],
+      "problemMatcher": []
+    }
+  ]
+}
