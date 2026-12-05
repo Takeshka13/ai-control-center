@@ -13,6 +13,23 @@
 }
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-background: #f0f4f8;
+    --color-card: #ffffff;
+    --color-foreground: #192435;
+    --color-muted-foreground: #475b70;
+    --color-border: #c8d4e0;
+    --color-primary: #176957;
+    --color-primary-foreground: #ffffff;
+    --color-accent: #dce8ee;
+    --color-ring: #176957;
+  }
+
   body {
     min-width: 20rem;
     font-family: "Inter Variable", "Segoe UI", system-ui, sans-serif;

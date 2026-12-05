@@ -1,34 +1,86 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod settings;
 mod state;
 
-use state::{AppState, Locale, Snapshot, SNAPSHOT_EVENT};
-use tauri::{Emitter, State};
+use ai_control_center::telemetry::{Monitor, Sample, TELEMETRY_EVENT};
+use settings::{Change, Locale, SettingsStore};
+use state::{AppState, Snapshot, SNAPSHOT_EVENT};
+use std::{sync::Arc, time::Duration};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 #[tauri::command]
-fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, String> {
+async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, &'static str> {
     state.snapshot()
 }
 
 #[tauri::command]
-fn set_locale(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    locale: Locale,
-) -> Result<Snapshot, String> {
-    let (snapshot, changed) = state.set_locale(locale)?;
-    if changed {
-        if let Err(error) = app.emit_to("main", SNAPSHOT_EVENT, snapshot) {
-            eprintln!("Failed to deliver {SNAPSHOT_EVENT}: {error}");
+async fn set_locale(app: AppHandle, locale: Locale) -> Result<Snapshot, &'static str> {
+    save_setting(app, Change::Locale(locale)).await
+}
+
+#[tauri::command]
+async fn set_setting(app: AppHandle, change: Change) -> Result<Snapshot, &'static str> {
+    save_setting(app, change).await
+}
+
+async fn save_setting(app: AppHandle, change: Change) -> Result<Snapshot, &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (snapshot, changed) = app.state::<AppState>().update(change, |seconds| {
+            app.state::<Monitor>()
+                .set_interval(Duration::from_secs(u64::from(seconds)));
+        })?;
+        if changed {
+            if let Err(error) = app.emit_to("main", SNAPSHOT_EVENT, snapshot) {
+                eprintln!("Failed to deliver {SNAPSHOT_EVENT}: {error}");
+            }
         }
-    }
-    Ok(snapshot)
+        Ok(snapshot)
+    })
+    .await
+    .map_err(|_| "Settings worker is unavailable.")?
+}
+
+#[tauri::command]
+async fn get_telemetry(monitor: State<'_, Monitor>) -> Result<Option<Arc<Sample>>, &'static str> {
+    Ok(monitor.latest())
+}
+
+fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::Error>> {
+    let directory = app.path().app_local_data_dir()?;
+    std::fs::create_dir_all(&directory)?;
+    Ok(SettingsStore::open(&directory.join("settings.sqlite3"))?)
 }
 
 fn main() {
     tauri::Builder::default()
-        .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![get_snapshot, set_locale])
-        .run(tauri::generate_context!())
-        .expect("failed to run AI Control Center");
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let store = open_settings(&handle)
+                .inspect_err(|error| eprintln!("Could not open settings: {error}"))
+                .ok();
+            let state = AppState::new(store);
+            let interval = u64::from(state.snapshot()?.settings.interval_seconds);
+            let monitor = Monitor::start(Duration::from_secs(interval), move |sample| {
+                if let Err(error) = handle.emit_to("main", TELEMETRY_EVENT, sample) {
+                    eprintln!("Failed to deliver {TELEMETRY_EVENT}: {error}");
+                }
+            })?;
+            app.manage(state);
+            app.manage(monitor);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_snapshot,
+            set_locale,
+            set_setting,
+            get_telemetry
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to build AI Control Center")
+        .run(|app, event| {
+            if matches!(event, RunEvent::Exit) {
+                app.state::<Monitor>().stop();
+            }
+        });
 }

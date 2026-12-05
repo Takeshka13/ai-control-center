@@ -2,24 +2,36 @@
 
 ## Desktop application
 
-React renders the localized Dashboard in the Tauri WebView. Vite builds the frontend. Tailwind CSS and shadcn/ui components provide the interface primitives. Rust owns application state, commands and desktop events. The initial Rust state lives in memory and resets when the process restarts. SQLite is planned for durable settings and module data.
+React renders the localized Dashboard in the Tauri WebView. Vite builds the frontend. Tailwind CSS and shadcn/ui components provide the interface primitives. Rust owns application state, commands and desktop events.
 
-The main window subscribes to desktop events using Tauri capabilities for event subscriptions. The only frontend commands at this stage read the application snapshot and change the session language. Development uses a Vite server bound to the loopback interface.
+## Settings
+
+Bundled SQLite stores a single settings row at `<Tauri app_local_data_dir>/settings.sqlite3`. On Windows, this resolves to `%LOCALAPPDATA%\dev.aicontrolcenter.desktop\settings.sqlite3`. The initial migration creates the schema and sets `PRAGMA user_version = 1` in one transaction. Defaults are English, dark theme and a two-second refresh interval. Supported intervals are 1, 2, 5, 10 and 30 seconds. The system theme follows the OS preference. Settings commands serialize writes, commit before publishing changed state and work off the UI thread.
+
+An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice in the Dashboard. A failed write preserves the last committed settings. SQLite stores only the three preferences. Secret storage and telemetry history have separate scopes.
 
 ## Application state events
 
-`get_snapshot`, `set_locale` and the `acc://app/snapshot` event use the same structure:
+`get_snapshot`, `set_locale`, `set_setting` and `acc://app/snapshot` use the same settings snapshot.
 
 ```json
-{ "schemaVersion": 1, "revision": 0, "locale": "en" }
+{ "schemaVersion": 1, "revision": 0, "locale": "en", "theme": "dark", "intervalSeconds": 2, "settingsWritable": true }
 ```
 
 Rust serializes state updates under a mutex and increments the revision for each actual change. Revisions are scoped to one process session. The frontend subscribes before requesting a snapshot and applies only strictly newer revisions, so a delayed reply, duplicate event or reordered delivery cannot revert its view.
 
-Future modules can add state and versioned event contracts as consumers appear. Platform-specific monitoring and desktop controls will sit behind Rust interfaces so Linux and macOS can add their own implementations.
+## System telemetry
+
+One Rust worker owns the collectors and their OS handles. It samples immediately, waits on an interruptible channel, and updates its schedule after a successful interval change. The exit handler signals and joins the worker. Each completed measurement replaces the in-memory cache and publishes `acc://system/telemetry` to the main window. The Dashboard subscribes before calling `get_telemetry`, applies newer revisions and marks interrupted updates as stale. Future local modules can use the same immutable sample through `Monitor::latest`.
+
+Desktop telemetry schema 1 has a session-local monotonic revision, Unix measurement time in milliseconds and typed CPU, memory, GPU, disk, process and OS fields. Bytes and seconds are integers. CPU and GPU load values are percentages. Metrics use `{"status":"available","value":...}` or `{"status":"unavailable"}`. The sampler retains the latest measurement in memory.
+
+`sysinfo` provides hardware identity, disk capacity, process and OS information. Windows `GetSystemTimes` and `GlobalMemoryStatusEx` provide host load and RAM. CPU load measures busy time and needs two observations. On Windows hosts with more than 64 logical processors, global load is unavailable to avoid reporting a processor group's load as the whole system. Process RAM counts the working set on Windows. Some protected or newly started processes have unavailable values. Local volumes are rediscovered every 30 seconds.
+
+The Windows GPU adapter matches DXGI adapter LUIDs to Windows performance counters and uses the busiest engine for load. Dedicated capacity comes from DXGI and system-wide dedicated usage comes from Windows counters. Driver and session support determine metric availability. DXGI can report multiple logical adapters with the same model name. Shared graphics memory is outside these VRAM fields. Non-Windows GPU readings are currently unavailable. Production assets run inside WebView2, while Vite's development server binds to loopback.
 
 ## AI Connect
 
-AI Connect is a required module. Its planned flow uses QR pairing on the local network, agent/resource/quota monitoring, notifications and eventually explicitly authorized remote actions. A future adapter can publish an allowlisted snapshot to a paired phone over a protected transport. A reconnect should begin with a fresh snapshot and session identity, since desktop revisions reset at restart.
+AI Connect is a required module. Its planned flow uses QR pairing on the local network, agent/resource/quota monitoring, notifications and eventually explicitly authorized remote actions. `Sample::for_mobile()` builds a separately versioned allowlist with timestamp, revision and CPU, RAM, GPU and VRAM metrics. It omits process identity, command lines, computer name, OS details, disk paths and adapter identifiers. A future transport can attach a session identity and send a fresh snapshot on reconnect because revisions reset at restart.
 
 Pairing should use short-lived, single-use credentials. Keep secrets and device credentials out of snapshots and logs. A phone may receive only the state and actions authorized for its pairing. The foundation has no mobile listener, pairing endpoint or remote commands.

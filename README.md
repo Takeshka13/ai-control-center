@@ -2,7 +2,7 @@
 
 **PowerToys for the AI Era.**
 
-A Windows-first desktop control center for AI models, agents and system resources. The current release foundation includes a Dashboard, an English/Russian interface and a versioned application-state feed. The Dashboard shows the actual Rust connection and event revision. AI Connect is shown as planned.
+A Windows-first desktop control center for AI models, agents and system resources. The English/Russian Dashboard shows live CPU, RAM, GPU, VRAM and disk readings. Language, theme and refresh interval are saved locally. AI Connect pairing is planned.
 
 ## Run on Windows
 

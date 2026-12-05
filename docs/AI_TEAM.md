@@ -7,7 +7,7 @@ Architect is the main Codex agent. Architect owns decisions, edits and verificat
 | Architect | Codex | Main session | Architecture, implementation and verification |
 | Engineer | `qwen3.8-27b` | `qwen3.6-27b` | Rust, Windows APIs and state |
 | Designer | `gpt-oss-20b` | `mistral-small-3.2-24b` | React, accessibility and UX |
-| Integrator | `qwen3.5-397b` | `qwen3.8-27b` | AI APIs, MCP and AI Connect. Use the alternative while the primary is rate-limited. |
+| Integrator | `qwen3.8-27b` (temporary) | `qwen3.5-397b` (original, rate-limited) | AI APIs, MCP and AI Connect. |
 | Inspector | `gpt-oss-120b` | `qwen3.8-27b` | Tests, defensive reviews and diagnostics |
 
 Use `gpt-oss-20b` for short specialist questions when it can cover them. The alternatives are valid catalogue identifiers and may share capacity with the primary models. Treat the live catalogue and provider responses as availability signals. Send minimal, sanitized context and validate each proposal before applying it.
@@ -24,3 +24,7 @@ On 2026-12-05, the MCP catalogue returned 40 available entries and contained all
 | Inspector | Completed, OVH | 8.82 s | 110 / 494 | Covered cleanup, invalid input and duplicates. Its ordering case mixed subscription acknowledgment and event delivery. A regression test should compare reversed revisions and assert the resulting state. |
 
 Architect checked that the state contract supports subscribing before an initial read, that equal and stale revisions cannot overwrite the dashboard, and that AI Connect has no listener in the foundation. The specialist tests provide one observation each and do not establish comparative quality or speed.
+
+## Stage 2 delegation
+
+The Engineer review of Windows counters returned HTTP 502. The Integrator review of the mobile allowlist returned HTTP 429 on the temporary `qwen3.8-27b` assignment. Both calls returned errors without a model response or token usage. Architect continued the implementation and verification directly.

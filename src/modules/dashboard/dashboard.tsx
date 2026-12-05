@@ -1,8 +1,10 @@
 import { Activity, LayoutDashboard, Smartphone, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { intervals, isInterval, isTheme } from "@/state/snapshot";
 import { useApplication } from "@/state/use-application";
 import { messages } from "./messages";
+import { TelemetryPanel } from "./telemetry-panel";
 
 const languageOptions = [
   { locale: "en", label: "English", abbreviation: "EN" },
@@ -13,12 +15,16 @@ export function Dashboard() {
   const {
     snapshot,
     connectionError,
-    localeError,
+    settingsError,
     locale,
     pending,
     changeLocale,
+    changeTheme,
+    changeInterval,
   } = useApplication();
   const copy = messages[locale];
+  const interval = snapshot?.intervalSeconds ?? 2;
+  const settingsDisabled = !snapshot?.settingsWritable || pending;
   const status = connectionError
     ? copy.unavailable
     : snapshot
@@ -50,7 +56,7 @@ export function Dashboard() {
                 aria-pressed={option.locale === locale}
                 className="h-8 px-3 font-mono"
                 variant={option.locale === locale ? "default" : "ghost"}
-                disabled={!snapshot}
+                disabled={!snapshot?.settingsWritable}
                 aria-disabled={pending}
                 onClick={() => {
                   if (!pending && option.locale !== locale)
@@ -95,14 +101,22 @@ export function Dashboard() {
           </p>
         </div>
 
-        {(connectionError || localeError) && (
+        {(connectionError ||
+          settingsError ||
+          snapshot?.settingsWritable === false) && (
           <p
             className="mb-5 rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-sm text-red-200"
             role="alert"
           >
-            {connectionError ? copy.connectionError : copy.localeError}
+            {connectionError
+              ? copy.connectionError
+              : settingsError
+                ? copy.settingsError
+                : copy.readOnlySettings}
           </p>
         )}
+
+        <TelemetryPanel locale={locale} interval={interval} />
 
         <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <section
@@ -115,6 +129,43 @@ export function Dashboard() {
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               {copy.applicationStateDescription}
             </p>
+            <div className="mt-4 flex flex-wrap gap-4">
+              <label className="grid gap-1 text-sm">
+                {copy.theme}
+                <select
+                  className="rounded-md border border-border bg-background px-2 py-1.5"
+                  value={snapshot?.theme ?? "dark"}
+                  disabled={settingsDisabled}
+                  onChange={({ currentTarget: { value } }) => {
+                    if (isTheme(value)) void changeTheme(value);
+                  }}
+                >
+                  {Object.entries(copy.themes).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm">
+                {copy.refreshInterval}
+                <select
+                  className="rounded-md border border-border bg-background px-2 py-1.5"
+                  value={interval}
+                  disabled={settingsDisabled}
+                  onChange={({ currentTarget: { value } }) => {
+                    const seconds = Number(value);
+                    if (isInterval(seconds)) void changeInterval(seconds);
+                  }}
+                >
+                  {intervals.map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {seconds} {copy.seconds}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <dl className="mt-6 grid grid-cols-3 gap-3 border-t border-border pt-5">
               <div>
                 <dt>{copy.eventSchema}</dt>

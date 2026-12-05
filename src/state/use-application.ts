@@ -5,8 +5,10 @@ import {
   isSnapshot,
   latestSnapshot,
   SNAPSHOT_EVENT,
+  type Interval,
   type Locale,
   type Snapshot,
+  type Theme,
 } from "./snapshot";
 
 function requireSnapshot(value: unknown): Snapshot {
@@ -17,7 +19,7 @@ function requireSnapshot(value: unknown): Snapshot {
 export function useApplication() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [connectionError, setConnectionError] = useState(false);
-  const [localeError, setLocaleError] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -55,16 +57,28 @@ export function useApplication() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  async function changeLocale(nextLocale: Locale) {
+  const theme = snapshot?.theme ?? "dark";
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-color-scheme: light)");
+    function applyTheme() {
+      document.documentElement.dataset.theme =
+        theme === "system" ? (preference.matches ? "light" : "dark") : theme;
+    }
+    applyTheme();
+    if (theme === "system") {
+      preference.addEventListener("change", applyTheme);
+      return () => preference.removeEventListener("change", applyTheme);
+    }
+  }, [theme]);
+
+  async function save(command: string, args: Record<string, unknown>) {
     setPending(true);
-    setLocaleError(false);
+    setSettingsError(false);
     try {
-      const next = requireSnapshot(
-        await invoke<unknown>("set_locale", { locale: nextLocale }),
-      );
+      const next = requireSnapshot(await invoke<unknown>(command, args));
       setSnapshot((current) => latestSnapshot(current, next));
     } catch {
-      setLocaleError(true);
+      setSettingsError(true);
     } finally {
       setPending(false);
     }
@@ -73,9 +87,13 @@ export function useApplication() {
   return {
     snapshot,
     connectionError,
-    localeError,
+    settingsError,
     locale,
     pending,
-    changeLocale,
+    changeLocale: (locale: Locale) => save("set_locale", { locale }),
+    changeTheme: (value: Theme) =>
+      save("set_setting", { change: { key: "theme", value } }),
+    changeInterval: (value: Interval) =>
+      save("set_setting", { change: { key: "intervalSeconds", value } }),
   };
 }

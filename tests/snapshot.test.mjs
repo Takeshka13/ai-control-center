@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isSnapshot, latestSnapshot } from "../src/state/snapshot.ts";
 
-const initial = { schemaVersion: 1, revision: 0, locale: "en" };
-const latest = { schemaVersion: 1, revision: 2, locale: "ru" };
+const initial = {
+  schemaVersion: 1,
+  revision: 0,
+  locale: "en",
+  theme: "dark",
+  intervalSeconds: 2,
+  settingsWritable: true,
+};
+const latest = { ...initial, revision: 2, locale: "ru" };
 
 test("validates the application snapshot and rejects unknown versions and malformed values", () => {
   assert.equal(isSnapshot(initial), true);
@@ -13,6 +20,9 @@ test("validates the application snapshot and rejects unknown versions and malfor
     {},
     { ...initial, schemaVersion: 2 },
     { ...initial, locale: "de" },
+    { ...initial, theme: "purple" },
+    { ...initial, intervalSeconds: 0 },
+    { ...initial, settingsWritable: null },
     { ...initial, revision: -1 },
     { ...initial, revision: 1.5 },
     { ...initial, revision: 0x100000000 },
