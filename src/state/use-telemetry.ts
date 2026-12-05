@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { subscribeToFeed } from "./subscribe-to-feed";
+import { appendHistory, type History } from "./telemetry-history";
 import {
   isTelemetrySample,
   latestTelemetry,
@@ -9,48 +11,47 @@ import {
 } from "./telemetry";
 
 export function useTelemetry(intervalSeconds: number) {
-  const [sample, setSample] = useState<TelemetrySample | null>(null);
+  const [{ sample, history }, setFeed] = useState<{
+    sample: TelemetrySample | null;
+    history: History;
+  }>({
+    sample: null,
+    history: [],
+  });
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{
     revision: number | null;
     interval: number;
   } | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-
-    function receive(payload: unknown) {
-      if (active && isTelemetrySample(payload)) {
-        setSample((current) => latestTelemetry(current, payload));
-        setFailed(false);
-      }
+  const receive = useEffectEvent((payload: unknown) => {
+    if (isTelemetrySample(payload)) {
+      setFeed((current) => {
+        const latest = latestTelemetry(current.sample, payload);
+        return latest === current.sample
+          ? current
+          : {
+              sample: latest,
+              history: appendHistory(current.history, latest, intervalSeconds),
+            };
+      });
+      setFailed(false);
     }
+  });
 
-    async function subscribe() {
-      try {
-        const stop = await listen<unknown>(TELEMETRY_EVENT, ({ payload }) =>
-          receive(payload),
-        );
-        if (!active) {
-          stop();
-          return;
-        }
-        unlisten = stop;
+  useEffect(() => {
+    return subscribeToFeed({
+      subscribe: (onValues) =>
+        listen<unknown>(TELEMETRY_EVENT, ({ payload }) => onValues(payload)),
+      read: async () => {
         const initial = await invoke<unknown>("get_telemetry");
         if (initial !== null && !isTelemetrySample(initial))
           throw new Error("Unsupported telemetry");
-        receive(initial);
-      } catch {
-        if (active) setFailed(true);
-      }
-    }
-
-    void subscribe();
-    return () => {
-      active = false;
-      unlisten?.();
-    };
+        return initial;
+      },
+      receive: (payload) => receive(payload),
+      onError: () => setFailed(true),
+    });
   }, []);
 
   const revision = sample?.revision ?? null;
@@ -72,5 +73,5 @@ export function useTelemetry(intervalSeconds: number) {
         : sample
           ? "live"
           : "waiting";
-  return { sample, status } as const;
+  return { sample, history, status } as const;
 }

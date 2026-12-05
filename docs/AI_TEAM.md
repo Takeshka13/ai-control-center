@@ -28,3 +28,7 @@ Architect checked that the state contract supports subscribing before an initial
 ## Stage 2 delegation
 
 The Engineer review of Windows counters returned HTTP 502. The Integrator review of the mobile allowlist returned HTTP 429 on the temporary `qwen3.8-27b` assignment. Both calls returned errors without a model response or token usage. Architect continued the implementation and verification directly.
+
+## Stage 3 delegation
+
+The Designer review of the compact dashboard layout (`gpt-oss-20b`) returned HTTP 429. The Inspector review of keyboard navigation and listener lifecycle (`gpt-oss-120b`) returned HTTP 502. Both calls ended without a model response or reported token usage. Architect continued directly.

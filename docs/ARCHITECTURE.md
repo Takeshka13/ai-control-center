@@ -2,13 +2,15 @@
 
 ## Desktop application
 
-React renders the localized Dashboard in the Tauri WebView. Vite builds the frontend. Tailwind CSS and shadcn/ui components provide the interface primitives. Rust owns application state, commands and desktop events.
+React renders the localized application shell in the Tauri WebView. Vite builds the frontend. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard and Settings have functional routes. The other routes share a single development placeholder.
+
+The light and dark palettes share semantic CSS tokens in `src/index.css`. Tailwind utilities and the button, panel and status components consume the same tokens. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
 ## Settings
 
 Bundled SQLite stores a single settings row at `<Tauri app_local_data_dir>/settings.sqlite3`. On Windows, this resolves to `%LOCALAPPDATA%\dev.aicontrolcenter.desktop\settings.sqlite3`. The initial migration creates the schema and sets `PRAGMA user_version = 1` in one transaction. Defaults are English, dark theme and a two-second refresh interval. Supported intervals are 1, 2, 5, 10 and 30 seconds. The system theme follows the OS preference. Settings commands serialize writes, commit before publishing changed state and work off the UI thread.
 
-An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice in the Dashboard. A failed write preserves the last committed settings. SQLite stores only the three preferences. Secret storage and telemetry history have separate scopes.
+An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice on Settings. A failed write preserves the last committed settings. SQLite stores only the three preferences. Secret storage and telemetry history have separate scopes.
 
 ## Application state events
 
@@ -22,9 +24,11 @@ Rust serializes state updates under a mutex and increments the revision for each
 
 ## System telemetry
 
-One Rust worker owns the collectors and their OS handles. It samples immediately, waits on an interruptible channel, and updates its schedule after a successful interval change. The exit handler signals and joins the worker. Each completed measurement replaces the in-memory cache and publishes `acc://system/telemetry` to the main window. The Dashboard subscribes before calling `get_telemetry`, applies newer revisions and marks interrupted updates as stale. Future local modules can use the same immutable sample through `Monitor::latest`.
+One Rust worker owns the collectors and their OS handles. It samples immediately, waits on an interruptible channel, and updates its schedule after a successful interval change. The exit handler signals and joins the worker. Each completed measurement replaces the in-memory cache and publishes `acc://system/telemetry` to the main window. The shell maintains one frontend subscription across routes. It listens before calling `get_telemetry`, applies newer revisions and marks interrupted updates as stale. Future local modules can use the same immutable sample through `Monitor::latest`.
 
 Desktop telemetry schema 1 has a session-local monotonic revision, Unix measurement time in milliseconds and typed CPU, memory, GPU, disk, process and OS fields. Bytes and seconds are integers. CPU and GPU load values are percentages. Metrics use `{"status":"available","value":...}` or `{"status":"unavailable"}`. The sampler retains the latest measurement in memory.
+
+The shell keeps at most 61 CPU and RAM points within 60 seconds of the latest measurement. The Dashboard positions each point by its timestamp. Missing values and skipped revisions split the trend lines. Each point records the refresh interval for gap detection when the interval changes. History stays in the WebView's memory during navigation and resets when the app restarts.
 
 `sysinfo` provides hardware identity, disk capacity, process and OS information. Windows `GetSystemTimes` and `GlobalMemoryStatusEx` provide host load and RAM. CPU load measures busy time and needs two observations. On Windows hosts with more than 64 logical processors, global load is unavailable to avoid reporting a processor group's load as the whole system. Process RAM counts the working set on Windows. Some protected or newly started processes have unavailable values. Local volumes are rediscovered every 30 seconds.
 

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { subscribeToFeed } from "./subscribe-to-feed";
 import {
   isSnapshot,
   latestSnapshot,
@@ -23,33 +24,18 @@ export function useApplication() {
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-
-    async function connect() {
-      try {
-        const stop = await listen<unknown>(SNAPSHOT_EVENT, ({ payload }) => {
-          if (active && isSnapshot(payload)) {
-            setSnapshot((current) => latestSnapshot(current, payload));
-          }
-        });
-        if (!active) {
-          stop();
-          return;
+    return subscribeToFeed({
+      subscribe: (receive) =>
+        listen<unknown>(SNAPSHOT_EVENT, ({ payload }) => receive(payload)),
+      read: async () => requireSnapshot(await invoke<unknown>("get_snapshot")),
+      receive: (payload) => {
+        if (isSnapshot(payload)) {
+          setSnapshot((current) => latestSnapshot(current, payload));
+          setConnectionError(false);
         }
-        unlisten = stop;
-        const initial = requireSnapshot(await invoke<unknown>("get_snapshot"));
-        if (active) setSnapshot((current) => latestSnapshot(current, initial));
-      } catch {
-        if (active) setConnectionError(true);
-      }
-    }
-
-    void connect();
-    return () => {
-      active = false;
-      unlisten?.();
-    };
+      },
+      onError: () => setConnectionError(true),
+    });
   }, []);
 
   const locale = snapshot?.locale ?? "en";

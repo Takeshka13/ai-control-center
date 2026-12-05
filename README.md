@@ -2,7 +2,7 @@
 
 **PowerToys for the AI Era.**
 
-A Windows-first desktop control center for AI models, agents and system resources. The English/Russian Dashboard shows live CPU, RAM, GPU, VRAM and disk readings. Language, theme and refresh interval are saved locally. AI Connect pairing is planned.
+A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally. AI Connect pairing is planned.
 
 ## Run on Windows
 
