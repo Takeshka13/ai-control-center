@@ -2,6 +2,19 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "AI Connect: build mobile UI",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/node_modules/vite/bin/vite.js",
+        "build",
+        "--config",
+        "vite.mobile.config.ts"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "Vite: start",
       "type": "process",
       "command": "node",
@@ -45,7 +58,11 @@
     {
       "label": "Tauri: prepare debug",
       "dependsOrder": "sequence",
-      "dependsOn": ["Vite: start", "Tauri: build debug"],
+      "dependsOn": [
+        "AI Connect: build mobile UI",
+        "Vite: start",
+        "Tauri: build debug"
+      ],
       "problemMatcher": []
     }
   ]

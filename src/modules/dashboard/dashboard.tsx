@@ -73,10 +73,12 @@ export function Dashboard({
   history,
   status,
   summary,
+  connectSummary,
 }: ReturnType<typeof useTelemetry> & {
   locale: Locale;
   interval: number;
   summary?: ReactNode;
+  connectSummary: ReactNode;
 }) {
   const copy = messages[locale];
   const format = formatters[locale];
@@ -280,8 +282,7 @@ export function Dashboard({
             <Smartphone size={17} aria-hidden="true" />
             AI Connect
           </h2>
-          <p className="panel-note">{copy.connectDescription}</p>
-          <Status>{copy.connectStatus}</Status>
+          {connectSummary}
         </Panel>
       </div>
 

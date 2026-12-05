@@ -219,10 +219,38 @@ struct MobileTool {
     process_status: Status,
     task_status: Status,
     session_count: Option<usize>,
+    active_sessions: Option<usize>,
+    quota: Option<MobileQuota>,
+    agents: Option<Vec<MobileAgent>>,
     resources: Option<Resources>,
     observed_session_usage: Option<Tokens>,
     observed_usage_at: Option<u64>,
     service_usage: Option<ServiceUsage>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileQuota {
+    observed_at: u64,
+    primary: Option<QuotaWindow>,
+    secondary: Option<QuotaWindow>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileAgent {
+    child: bool,
+    status: Status,
+    model: Option<&'static str>,
+    tokens: Option<Tokens>,
+    children: Vec<MobileAgent>,
+}
+
+pub(crate) struct MobileEventEvidence {
+    pub key: String,
+    pub at: u64,
+    pub kind: &'static str,
+    pub tool: ToolId,
 }
 
 #[derive(Serialize)]
@@ -348,6 +376,25 @@ impl ProviderSnapshot {
                         process_status: tool.process_status,
                         task_status: tool.task_status,
                         session_count: sessions.map(<[Session]>::len),
+                        active_sessions: sessions.map(|items| {
+                            items
+                                .iter()
+                                .filter(|item| item.task.status == Status::Active)
+                                .count()
+                        }),
+                        quota: sessions
+                            .and_then(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(|item| item.limits.as_ref())
+                                    .max_by_key(|quota| quota.observed_at)
+                            })
+                            .map(|quota| MobileQuota {
+                                observed_at: quota.observed_at,
+                                primary: quota.primary.clone(),
+                                secondary: quota.secondary.clone(),
+                            }),
+                        agents: sessions.map(mobile_agents),
                         resources: tool.resources.clone(),
                         observed_session_usage: usage
                             .and_then(|session| session.total_tokens.clone()),
@@ -358,6 +405,121 @@ impl ProviderSnapshot {
                 .collect(),
         }
     }
+
+    pub(crate) fn mobile_states(&self) -> impl Iterator<Item = (ToolId, Status, Status)> + '_ {
+        self.tools
+            .iter()
+            .map(|tool| (tool.id, tool.process_status, tool.task_status))
+    }
+
+    pub(crate) fn mobile_events(&self) -> Vec<MobileEventEvidence> {
+        let mut result = Vec::new();
+        for tool in &self.tools {
+            for session in tool.sessions.iter().flatten() {
+                let Some(turn) = session.task.id.as_deref() else {
+                    continue;
+                };
+                let error = session.task.error.is_some();
+                let events = [
+                    ("task_started", session.task.started_at),
+                    ("task_finished", session.task.ended_at.filter(|_| !error)),
+                    (
+                        "task_error",
+                        error.then(|| session.task.ended_at.unwrap_or(session.updated_at)),
+                    ),
+                ];
+                for (kind, at) in events {
+                    if let Some(at) = at {
+                        result.push(MobileEventEvidence {
+                            key: format!("{}:{turn}:{kind}", session.id),
+                            at,
+                            kind,
+                            tool: tool.id,
+                        });
+                    }
+                }
+            }
+            for call in tool
+                .calls
+                .iter()
+                .flatten()
+                .filter(|call| call.status == Status::Error || call.status == Status::Idle)
+            {
+                let kind = if call.status == Status::Error {
+                    "mcp_error"
+                } else {
+                    "mcp_finished"
+                };
+                result.push(MobileEventEvidence {
+                    key: format!("mcp:{}:{kind}", call.id),
+                    at: call.finished_at,
+                    kind,
+                    tool: tool.id,
+                });
+            }
+        }
+        result
+    }
+}
+
+fn mobile_agents(sessions: &[Session]) -> Vec<MobileAgent> {
+    fn node(
+        session: &Session,
+        sessions: &[Session],
+        depth: usize,
+        seen: &mut Vec<String>,
+    ) -> MobileAgent {
+        seen.push(session.id.clone());
+        let mut children = Vec::new();
+        if depth < 4 {
+            for child in sessions
+                .iter()
+                .filter(|node| node.parent_id.as_deref() == Some(&session.id))
+            {
+                if !seen.contains(&child.id) {
+                    children.push(node(child, sessions, depth + 1, seen));
+                }
+            }
+        }
+        let model = session.model.as_deref().and_then(|value| {
+            [
+                "gpt-6.2-sol",
+                "gpt-6.2-astra",
+                "gpt-6.1-sol",
+                "gpt-6.1-astra",
+                "gpt-5.5",
+                "gpt-5.4",
+                "gpt-5.3-codex",
+                "gpt-oss-20b",
+                "gpt-oss-120b",
+            ]
+            .into_iter()
+            .find(|approved| *approved == value)
+        });
+        MobileAgent {
+            child: session.parent_id.is_some(),
+            status: session.task.status,
+            model,
+            tokens: session.total_tokens.clone(),
+            children,
+        }
+    }
+    let mut seen = Vec::with_capacity(sessions.len());
+    let mut result = Vec::new();
+    for session in sessions.iter().filter(|session| {
+        session
+            .parent_id
+            .as_ref()
+            .is_none_or(|parent| !sessions.iter().any(|entry| &entry.id == parent))
+    }) {
+        result.push(node(session, sessions, 0, &mut seen));
+    }
+    for session in sessions {
+        if !seen.contains(&session.id) {
+            result.push(node(session, sessions, 0, &mut seen));
+        }
+    }
+    result
 }
 
 #[derive(Clone, Default)]

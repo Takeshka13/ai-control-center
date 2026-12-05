@@ -1,0 +1,145 @@
+use crate::{
+    providers::{MobileProviders, ProviderSnapshot, Status, ToolId},
+    telemetry::{MobileSample, Sample},
+};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
+use tokio::sync::watch;
+
+pub const MAX_FRAME: usize = 48 * 1024;
+const MAX_EVENTS: usize = 32;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileEvent {
+    id: u64,
+    kind: &'static str,
+    at: u64,
+    tool: ToolId,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Frame<'a> {
+    schema_version: u32,
+    instance: &'a str,
+    revision: u64,
+    sent_at: u64,
+    interval_seconds: u32,
+    system: &'a Option<MobileSample>,
+    providers: &'a Option<MobileProviders>,
+    events: &'a VecDeque<MobileEvent>,
+}
+
+pub struct Feed {
+    instance: String,
+    revision: u64,
+    next_event: u64,
+    started_at: u64,
+    system: Option<MobileSample>,
+    providers: Option<MobileProviders>,
+    states: HashMap<ToolId, (Status, Status)>,
+    events: VecDeque<MobileEvent>,
+    seen: VecDeque<String>,
+}
+
+impl Feed {
+    pub fn new(instance: String, started_at: u64) -> Self {
+        Self {
+            instance,
+            started_at,
+            revision: 0,
+            next_event: 1,
+            system: None,
+            providers: None,
+            states: HashMap::new(),
+            events: VecDeque::new(),
+            seen: VecDeque::new(),
+        }
+    }
+
+    pub fn publish(
+        &mut self,
+        system: Option<&Sample>,
+        providers: Option<&ProviderSnapshot>,
+        interval: u32,
+        now: u64,
+        latest: &watch::Sender<Option<Arc<str>>>,
+    ) {
+        if let Some(system) = system {
+            self.system = Some(system.for_mobile());
+        }
+        if let Some(providers) = providers {
+            self.providers = Some(providers.for_mobile());
+            for entry in providers.mobile_events() {
+                if entry.at < self.started_at || self.seen.contains(&entry.key) {
+                    continue;
+                }
+                self.seen.push_back(entry.key);
+                if self.seen.len() > MAX_EVENTS * 8 {
+                    self.seen.pop_front();
+                }
+                self.event(entry.kind, entry.at, entry.tool);
+            }
+            for (id, process, task) in providers.mobile_states() {
+                if self
+                    .states
+                    .insert(id, (process, task))
+                    .is_some_and(|previous| previous != (process, task))
+                {
+                    self.event("state_changed", now, id);
+                }
+            }
+        }
+        let Some(revision) = self.revision.checked_add(1) else {
+            return;
+        };
+        let frame = Frame {
+            schema_version: 1,
+            instance: &self.instance,
+            revision,
+            sent_at: now,
+            interval_seconds: interval,
+            system: &self.system,
+            providers: &self.providers,
+            events: &self.events,
+        };
+        if let Ok(data) = serde_json::to_string(&frame) {
+            if data.len() <= MAX_FRAME {
+                self.revision = revision;
+                latest.send_replace(Some(Arc::from(data)));
+            }
+        }
+    }
+
+    pub fn seed(
+        &mut self,
+        system: Option<&Sample>,
+        providers: Option<&ProviderSnapshot>,
+        interval: u32,
+        now: u64,
+        latest: &watch::Sender<Option<Arc<str>>>,
+    ) {
+        let system = system.filter(|_| self.system.is_none());
+        let providers = providers.filter(|_| self.providers.is_none());
+        if system.is_some() || providers.is_some() {
+            self.publish(system, providers, interval, now, latest);
+        }
+    }
+
+    fn event(&mut self, kind: &'static str, at: u64, tool: ToolId) {
+        self.events.push_back(MobileEvent {
+            id: self.next_event,
+            kind,
+            at,
+            tool,
+        });
+        self.next_event = self.next_event.saturating_add(1);
+        if self.events.len() > MAX_EVENTS {
+            self.events.pop_front();
+        }
+    }
+}

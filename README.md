@@ -2,9 +2,11 @@
 
 **PowerToys for the AI Era.**
 
-A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally. AI Connect pairing is planned.
+A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally.
 
 AI Task Manager passively detects local tools and reads supported Codex session metadata. It distinguishes running processes from recorded task activity and shows available token usage, quota windows, and agent relationships. [Provider adapters](docs/PROVIDER_ADAPTERS.md)
+
+AI Connect pairs a phone over the local network for read-only monitoring of PC metrics and observed AI activity. The experimental HTTP server is off until you choose an interface and accept the unencrypted transport. [Android setup and security](docs/AI_CONNECT.md)
 
 ## Run on Windows
 

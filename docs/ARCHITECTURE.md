@@ -2,7 +2,7 @@
 
 ## Desktop application
 
-React renders the localized application shell in the Tauri WebView. Vite builds the frontend. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, and Settings have functional routes. The remaining routes share a development placeholder.
+React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
 
 The light and dark palettes share semantic CSS tokens in `src/index.css`. Tailwind utilities and the button, panel and status components consume the same tokens. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
@@ -34,7 +34,7 @@ The shell keeps at most 61 CPU and RAM points within 60 seconds of the latest me
 
 The existing telemetry worker hands its process sample to the provider registry. Provider scans have their own refresh cadence on that worker. Manual refresh wakes the worker and reuses the latest system sample. Installation discovery is cached. Codex rollout readers keep byte offsets and bounded per-file state in memory.
 
-`get_providers` reads the cached schema-1 snapshot. The shell maintains one subscription to `acc://providers/snapshot` across routes. `ProviderSnapshot::for_mobile()` exposes a separate allowlist of provider statuses, recorded session counts, available process totals, and observed usage. Session identifiers, projects, models, roles, paths and individual calls stay on the desktop. [Provider adapters](PROVIDER_ADAPTERS.md)
+`get_providers` reads the cached schema-1 snapshot. The shell maintains one subscription to `acc://providers/snapshot` across routes. `ProviderSnapshot::for_mobile()` exposes provider statuses, recorded session counts, aggregated process resources, observed usage and anonymous agent trees. Models are restricted to recognized public identifiers. Session identifiers, project names, custom roles, paths and call payloads stay on the desktop. [Provider adapters](PROVIDER_ADAPTERS.md)
 
 `sysinfo` provides hardware identity, disk capacity, process and OS information. Windows `GetSystemTimes` and `GlobalMemoryStatusEx` provide host load and RAM. CPU load measures busy time and needs two observations. On Windows hosts with more than 64 logical processors, global load is unavailable to avoid reporting a processor group's load as the whole system. Process RAM counts the working set on Windows. Some protected or newly started processes have unavailable values. Local volumes are rediscovered every 30 seconds.
 
@@ -42,6 +42,6 @@ The Windows GPU adapter matches DXGI adapter LUIDs to Windows performance counte
 
 ## AI Connect
 
-AI Connect is a required module. Its planned flow uses QR pairing on the local network, agent/resource/quota monitoring, notifications and eventually explicitly authorized remote actions. `Sample::for_mobile()` builds a separately versioned allowlist with timestamp, revision and CPU, RAM, GPU and VRAM metrics. It omits process identity, command lines, computer name, OS details, disk paths and adapter identifiers. A future transport can attach a session identity and send a fresh snapshot on reconnect because revisions reset at restart.
+The existing monitor publishes its completed system and provider samples to the AI Connect service while the LAN listener is running. The server combines the versioned privacy projections into one immutable schema-1 frame. A Tokio watch channel holds the latest encoded frame, so all clients share one source and slow streams can skip readings. Each server run has a new instance identifier and its own monotonic revision. The bounded event history contains evidence from provider transitions and reported lifecycle events for that run.
 
-Pairing should use short-lived, single-use credentials. Keep secrets and device credentials out of snapshots and logs. A phone may receive only the state and actions authorized for its pairing. The foundation has no mobile listener, pairing endpoint or remote commands.
+The local server binds one selected IPv4 address and embeds a separate Vite bundle for smartphones. Axum serves pairing and snapshots over HTTP, and SSE carries an initial frame, subsequent revisions and heartbeats. SQLite holds the preferred interface and port plus device metadata. Invitations and authorization are transient and stay in Rust memory as digests. Native exit stops the listener and drains the connection tasks. [AI Connect design and threat model](AI_CONNECT.md)

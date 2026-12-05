@@ -1,0 +1,155 @@
+import type { Metric } from "../src/state/telemetry";
+
+type Bytes = { usedBytes: Metric<number>; totalBytes: Metric<number> };
+export type Tokens = {
+  input: number | null;
+  output: number | null;
+  cachedInput: number | null;
+  total: number | null;
+};
+export type Agent = {
+  status: string;
+  model: string | null;
+  tokens: Tokens | null;
+  children: Agent[];
+};
+type Window = {
+  usedPercent: number | null;
+  remainingPercent: number | null;
+  resetsAt: number | null;
+  windowMinutes: number | null;
+};
+export type Tool = {
+  id: string;
+  installation: string;
+  processStatus: string;
+  taskStatus: string;
+  sessionCount: number | null;
+  activeSessions: number | null;
+  agents: Agent[] | null;
+  observedSessionUsage: Tokens | null;
+  observedUsageAt: number | null;
+  quota: {
+    primary: Window | null;
+    secondary: Window | null;
+    observedAt: number;
+  } | null;
+  serviceUsage: {
+    inputTokens: number;
+    outputTokens: number;
+    observedAt: number;
+  } | null;
+};
+export type Frame = {
+  schemaVersion: 1;
+  instance: string;
+  revision: number;
+  sentAt: number;
+  intervalSeconds: number;
+  system: {
+    schemaVersion: 1;
+    measuredAtUnixMs: Metric<number>;
+    cpuUsagePercent: Metric<number>;
+    memory: Bytes;
+    gpus: Metric<
+      {
+        usagePercent: Metric<number>;
+        vramUsedBytes: Metric<number>;
+        vramTotalBytes: Metric<number>;
+      }[]
+    >;
+  } | null;
+  providers: { schemaVersion: 1; updatedAt: number; tools: Tool[] } | null;
+  events: { id: number; at: number; tool: string; kind: string }[];
+};
+
+export function parseFrame(value: unknown): Frame | null {
+  if (!value || typeof value !== "object") return null;
+  const frame = value as Frame;
+  if (
+    frame.schemaVersion !== 1 ||
+    typeof frame.instance !== "string" ||
+    !Number.isSafeInteger(frame.revision) ||
+    frame.revision < 1 ||
+    !Number.isFinite(frame.sentAt) ||
+    !Number.isFinite(frame.intervalSeconds) ||
+    frame.intervalSeconds < 1 ||
+    frame.intervalSeconds > 30 ||
+    !Array.isArray(frame.events)
+  )
+    return null;
+  if (
+    frame.system !== null &&
+    (frame.system?.schemaVersion !== 1 || !frame.system.memory)
+  )
+    return null;
+  if (
+    frame.providers !== null &&
+    (frame.providers?.schemaVersion !== 1 ||
+      !Array.isArray(frame.providers.tools))
+  )
+    return null;
+  return frame;
+}
+
+export function newer(current: Frame | null, incoming: Frame) {
+  return (
+    !current ||
+    incoming.instance !== current.instance ||
+    incoming.revision > current.revision
+  );
+}
+
+export function backoff(failures: number) {
+  return Math.min(12_000, 1000 * 2 ** Math.min(failures, 4));
+}
+
+export function isStale(
+  measuredAt: number | undefined,
+  serverNow: number | undefined,
+  interval: number,
+) {
+  return (
+    measuredAt === undefined ||
+    serverNow === undefined ||
+    measuredAt > serverNow + 1000 ||
+    serverNow - measuredAt > Math.max(6000, interval * 3000)
+  );
+}
+
+export async function readEvents(
+  body: ReadableStream<Uint8Array>,
+  receive: (name: string, value: unknown) => void,
+) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let end = buffer.indexOf("\n\n");
+      while (end !== -1) {
+        if (end > 54_000) throw new Error("Event too large");
+        const event = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const lines = event.split("\n");
+        const name = lines
+          .find((line) => line.startsWith("event:"))
+          ?.slice(6)
+          .trim();
+        const data = lines
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5))
+          .join("\n");
+        if (name && data) receive(name, JSON.parse(data) as unknown);
+        end = buffer.indexOf("\n\n");
+      }
+      if (buffer.length > 54_000) throw new Error("Event too large");
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}

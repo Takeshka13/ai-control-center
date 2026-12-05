@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  backoff,
+  isStale,
+  newer,
+  parseFrame,
+  readEvents,
+} from "../mobile/connection.ts";
+
+const frame = {
+  schemaVersion: 1,
+  instance: "a",
+  revision: 1,
+  sentAt: 8500,
+  intervalSeconds: 2,
+  system: null,
+  providers: null,
+  events: [],
+};
+
+test("mobile feed rejects incompatible frames and duplicate revisions", () => {
+  assert.equal(parseFrame({ ...frame, schemaVersion: 9 }), null);
+  assert.equal(parseFrame({ ...frame, revision: 0 }), null);
+  assert.equal(
+    parseFrame({ ...frame, providers: { schemaVersion: 2, tools: [] } }),
+    null,
+  );
+  assert.equal(parseFrame(frame), frame);
+  assert.equal(newer(frame, frame), false);
+  assert.equal(newer(frame, { ...frame, instance: "b" }), true);
+});
+
+test("mobile freshness uses the measurement and reconnect delays are bounded", () => {
+  assert.equal(isStale(2000, 9000, 2), true);
+  assert.equal(isStale(2000, 9000, 10), false);
+  assert.equal(isStale(undefined, 9000, 2), true);
+  assert.equal(isStale(99000, 9000, 2), true);
+  assert.deepEqual(
+    Array.from({ length: 7 }, (_, index) => backoff(index)),
+    [1000, 2000, 4000, 8000, 12000, 12000, 12000],
+  );
+});
+
+test("SSE parser receives split samples and heartbeat and rejects oversized messages", async () => {
+  const encoder = new TextEncoder();
+  function source(...pieces) {
+    return new ReadableStream({
+      start(controller) {
+        for (const piece of pieces) controller.enqueue(encoder.encode(piece));
+        controller.close();
+      },
+    });
+  }
+  const decoded = [];
+  await readEvents(
+    source(
+      "event: sample\ndat",
+      'a: {"revision":2}\n\nevent: heart',
+      'beat\ndata: {"sentAt":3}\n\n',
+    ),
+    (...event) => decoded.push(event),
+  );
+  assert.deepEqual(decoded, [
+    ["sample", { revision: 2 }],
+    ["heartbeat", { sentAt: 3 }],
+  ]);
+  await assert.rejects(
+    readEvents(source("x".repeat(55_000)), () => {}),
+    /too large/,
+  );
+});

@@ -21,6 +21,11 @@ import { version } from "../../src-tauri/tauri.conf.json";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
+import {
+  ConnectPage,
+  ConnectSummary,
+  useConnect,
+} from "@/modules/connect/connect";
 import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
 import { Settings } from "@/modules/settings/settings";
@@ -77,6 +82,7 @@ export function AppShell() {
   const interval = snapshot?.intervalSeconds ?? 2;
   const telemetry = useTelemetry(interval);
   const providers = useProviders();
+  const connect = useConnect();
   const main = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const previous = useRef(section);
@@ -197,12 +203,17 @@ export function AppShell() {
               locale={locale}
               interval={interval}
               {...telemetry}
+              connectSummary={
+                <ConnectSummary locale={locale} status={connect.status} />
+              }
               summary={
                 <TaskSummary locale={locale} snapshot={providers.snapshot} />
               }
             />
           ) : section === "task-manager" ? (
             <TaskManager locale={locale} feed={providers} />
+          ) : section === "connect" ? (
+            <ConnectPage locale={locale} connect={connect} />
           ) : section === "settings" ? (
             <Settings application={application} />
           ) : (
