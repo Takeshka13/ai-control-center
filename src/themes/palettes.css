@@ -36,20 +36,20 @@
 
   [data-theme="electric-night"] {
     color-scheme: dark;
-    --ds-background: #00120b;
-    --ds-surface: #10241c;
-    --ds-shell: #0b1c15;
-    --ds-border: #2b4237;
-    --ds-text: #ecfff2;
-    --ds-muted: #acc7b5;
+    --ds-background: #101012;
+    --ds-surface: #1c1c1f;
+    --ds-shell: #151517;
+    --ds-border: #303034;
+    --ds-text: #f5f5f7;
+    --ds-muted: #a1a1aa;
     --ds-accent: #c200fb;
     --ds-on-accent: #000000;
-    --ds-accent-ink: #e695ff;
-    --ds-success: #59d9a7;
-    --ds-warning: #ffc779;
-    --ds-danger: #ff8b95;
-    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
-  }
+    --ds-accent-ink: #d966ff;
+    --ds-success: #4ade80;
+    --ds-warning: #fbbf24;
+    --ds-danger: #f87171;
+    --ds-hover: #29232e;
+}
 
   [data-theme="burgundy"] {
     color-scheme: dark;
