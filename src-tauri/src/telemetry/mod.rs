@@ -65,6 +65,10 @@ pub struct Disk {
 #[serde(rename_all = "camelCase")]
 pub struct Process {
     pub pid: u32,
+    #[serde(skip)]
+    pub(crate) parent_pid: Option<u32>,
+    #[serde(skip)]
+    pub(crate) started_at: u64,
     pub name: Metric<String>,
     pub cpu_percent: Metric<f32>,
     pub memory_bytes: Metric<u64>,
@@ -175,6 +179,8 @@ mod tests {
             },
             processes: Metric::Available(vec![Process {
                 pid: 12,
+                parent_pid: None,
+                started_at: 0,
                 name: Metric::Available("process name".into()),
                 cpu_percent: Metric::Unavailable,
                 memory_bytes: Metric::Available(128),

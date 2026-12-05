@@ -32,3 +32,7 @@ The Engineer review of Windows counters returned HTTP 502. The Integrator review
 ## Stage 3 delegation
 
 The Designer review of the compact dashboard layout (`gpt-oss-20b`) returned HTTP 429. The Inspector review of keyboard navigation and listener lifecycle (`gpt-oss-120b`) returned HTTP 502. Both calls ended without a model response or reported token usage. Architect continued directly.
+
+## Stage 4 provider monitoring
+
+Architect validated the installed tooling and rollout schema directly. The FreeLLMAPI MCP health, usage and quota diagnostics were read-only. The application uses FreeLLMAPI call results and usage reports already recorded by Codex. An MCP inference call and a Codex child session have separate records.

@@ -24,8 +24,10 @@ import { Status } from "@/components/ui/status";
 import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
 import { Settings } from "@/modules/settings/settings";
+import { TaskManager, TaskSummary } from "@/modules/tasks/task-manager";
 import { useApplication } from "@/state/use-application";
 import { useTelemetry } from "@/state/use-telemetry";
+import { useProviders } from "@/state/use-providers";
 import { shellMessages } from "./messages";
 import {
   sections,
@@ -74,6 +76,7 @@ export function AppShell() {
   const applicationCopy = messages[locale];
   const interval = snapshot?.intervalSeconds ?? 2;
   const telemetry = useTelemetry(interval);
+  const providers = useProviders();
   const main = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const previous = useRef(section);
@@ -190,7 +193,16 @@ export function AppShell() {
             </h1>
           </header>
           {section === "dashboard" ? (
-            <Dashboard locale={locale} interval={interval} {...telemetry} />
+            <Dashboard
+              locale={locale}
+              interval={interval}
+              {...telemetry}
+              summary={
+                <TaskSummary locale={locale} snapshot={providers.snapshot} />
+              }
+            />
+          ) : section === "task-manager" ? (
+            <TaskManager locale={locale} feed={providers} />
           ) : section === "settings" ? (
             <Settings application={application} />
           ) : (

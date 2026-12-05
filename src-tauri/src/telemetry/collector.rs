@@ -154,6 +154,8 @@ fn collect_processes(
         let memory = process.memory();
         processes.push(Process {
             pid: pid.as_u32(),
+            parent_pid: process.parent().map(Pid::as_u32),
+            started_at: start,
             name: text(Some(process.name().to_string_lossy().into_owned())),
             cpu_percent: percent(ready, process.cpu_usage() / logical.max(1) as f32),
             memory_bytes: (memory > 0).then_some(memory).into(),

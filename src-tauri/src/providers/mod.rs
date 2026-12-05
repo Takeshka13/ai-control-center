@@ -1,0 +1,570 @@
+mod codex;
+mod discovery;
+mod jsonl;
+mod process;
+
+use crate::telemetry::{Metric, Sample};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::PathBuf,
+    sync::{Arc, RwLock},
+    time::{Duration, Instant},
+};
+
+pub const PROVIDER_EVENT: &str = "acc://providers/snapshot";
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolId {
+    CodexCli,
+    CodexVscode,
+    ClaudeCode,
+    GeminiCli,
+    Ollama,
+    OpenCode,
+    Cline,
+    FreeLlmApi,
+}
+
+impl ToolId {
+    fn name(self) -> &'static str {
+        match self {
+            Self::CodexCli => "Codex CLI",
+            Self::CodexVscode => "Codex for VS Code",
+            Self::ClaudeCode => "Claude Code",
+            Self::GeminiCli => "Gemini CLI",
+            Self::Ollama => "Ollama",
+            Self::OpenCode => "OpenCode",
+            Self::Cline => "Cline",
+            Self::FreeLlmApi => "FreeLLMAPI",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Unavailable,
+    #[default]
+    Unknown,
+    Installed,
+    Running,
+    Idle,
+    Active,
+    Error,
+    Stale,
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resources {
+    count: usize,
+    cpu_percent: Option<f64>,
+    memory_bytes: Option<u64>,
+    cpu_samples: usize,
+    memory_samples: usize,
+}
+
+#[derive(Clone, Default, Deserialize, Debug, PartialEq, Serialize)]
+pub(super) struct TokenWire {
+    input_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    total_tokens: Option<u64>,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tokens {
+    input: Option<u64>,
+    cached_input: Option<u64>,
+    output: Option<u64>,
+    total: Option<u64>,
+}
+
+impl From<TokenWire> for Tokens {
+    fn from(value: TokenWire) -> Self {
+        Self {
+            input: value.input_tokens,
+            cached_input: value.cached_input_tokens,
+            output: value.output_tokens,
+            total: value.total_tokens,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct QuotaWindow {
+    used_percent: Option<f64>,
+    remaining_percent: Option<f64>,
+    window_minutes: Option<u64>,
+    resets_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Limits {
+    limit_id: Option<String>,
+    primary: Option<QuotaWindow>,
+    secondary: Option<QuotaWindow>,
+    #[serde(skip_deserializing)]
+    observed_at: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    #[serde(skip)]
+    id: Option<String>,
+    status: Status,
+    started_at: Option<u64>,
+    ended_at: Option<u64>,
+    duration_ms: Option<u64>,
+    error: Option<&'static str>,
+    tokens: Option<Tokens>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    id: String,
+    parent_id: Option<String>,
+    role: Option<String>,
+    model: Option<String>,
+    project: Option<String>,
+    engine_version: Option<String>,
+    current: bool,
+    updated_at: u64,
+    total_tokens: Option<Tokens>,
+    limits: Option<Limits>,
+    task: Task,
+    #[serde(skip)]
+    tool: Option<ToolId>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCall {
+    #[serde(skip)]
+    id: String,
+    model: Option<String>,
+    status: Status,
+    started_at: Option<u64>,
+    finished_at: u64,
+    duration_ms: Option<u64>,
+    http_status: Option<u16>,
+    tokens: Option<Tokens>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct ServiceUsage {
+    range: Option<String>,
+    requests: u64,
+    success_rate: f64,
+    input_tokens: u64,
+    output_tokens: u64,
+    #[serde(skip_deserializing)]
+    observed_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    installation: bool,
+    processes: bool,
+    sessions: bool,
+    task_events: bool,
+    tokens: bool,
+    limits: bool,
+    agents: bool,
+    mcp_calls: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tool {
+    id: ToolId,
+    name: &'static str,
+    version: Option<String>,
+    installation: Status,
+    process_status: Status,
+    task_status: Status,
+    resources: Option<Resources>,
+    sessions: Option<Vec<Session>>,
+    calls: Option<Vec<McpCall>>,
+    service_usage: Option<ServiceUsage>,
+    updated_at: u64,
+    sources: Vec<&'static str>,
+    #[serde(rename = "confidence")]
+    confidence: &'static str,
+    capabilities: Capabilities,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSnapshot {
+    schema_version: u32,
+    revision: u32,
+    updated_at: u64,
+    tools: Vec<Tool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MobileTool {
+    id: ToolId,
+    installation: Status,
+    process_status: Status,
+    task_status: Status,
+    session_count: Option<usize>,
+    resources: Option<Resources>,
+    observed_session_usage: Option<Tokens>,
+    observed_usage_at: Option<u64>,
+    service_usage: Option<ServiceUsage>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileProviders {
+    schema_version: u32,
+    revision: u32,
+    updated_at: u64,
+    tools: Vec<MobileTool>,
+}
+
+#[derive(Default)]
+struct AdapterData {
+    sessions: Option<Vec<Session>>,
+    calls: Option<Vec<McpCall>>,
+    service_usage: Option<ServiceUsage>,
+}
+
+trait Adapter {
+    fn id(&self) -> ToolId;
+    fn read(&self, _: &codex::Journal, _: Status, _: u64) -> AdapterData {
+        AdapterData::default()
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installation: true,
+            processes: self.id() != ToolId::Cline,
+            sessions: false,
+            task_events: false,
+            tokens: false,
+            limits: false,
+            agents: false,
+            mcp_calls: false,
+        }
+    }
+}
+
+struct ProcessAdapter(ToolId);
+impl Adapter for ProcessAdapter {
+    fn id(&self) -> ToolId {
+        self.0
+    }
+}
+
+struct CodexAdapter(ToolId);
+impl Adapter for CodexAdapter {
+    fn id(&self) -> ToolId {
+        self.0
+    }
+    fn read(&self, journal: &codex::Journal, process: Status, now: u64) -> AdapterData {
+        AdapterData {
+            sessions: journal.sessions(self.0, process, now),
+            ..AdapterData::default()
+        }
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installation: true,
+            processes: true,
+            sessions: true,
+            task_events: true,
+            tokens: true,
+            limits: true,
+            agents: true,
+            mcp_calls: false,
+        }
+    }
+}
+
+struct FreeAdapter;
+impl Adapter for FreeAdapter {
+    fn id(&self) -> ToolId {
+        ToolId::FreeLlmApi
+    }
+    fn read(&self, journal: &codex::Journal, _: Status, _: u64) -> AdapterData {
+        AdapterData {
+            calls: journal.calls(),
+            service_usage: journal.service_usage(),
+            ..AdapterData::default()
+        }
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installation: true,
+            processes: true,
+            sessions: false,
+            task_events: true,
+            tokens: true,
+            limits: false,
+            agents: false,
+            mcp_calls: true,
+        }
+    }
+}
+
+const ADAPTERS: &[&dyn Adapter] = &[
+    &CodexAdapter(ToolId::CodexVscode),
+    &CodexAdapter(ToolId::CodexCli),
+    &ProcessAdapter(ToolId::ClaudeCode),
+    &ProcessAdapter(ToolId::GeminiCli),
+    &ProcessAdapter(ToolId::Ollama),
+    &ProcessAdapter(ToolId::OpenCode),
+    &ProcessAdapter(ToolId::Cline),
+    &FreeAdapter,
+];
+
+impl ProviderSnapshot {
+    pub fn for_mobile(&self) -> MobileProviders {
+        MobileProviders {
+            schema_version: 1,
+            revision: self.revision,
+            updated_at: self.updated_at,
+            tools: self
+                .tools
+                .iter()
+                .map(|tool| {
+                    let sessions = tool.sessions.as_deref();
+                    let usage = sessions
+                        .and_then(|items| items.iter().find(|item| item.total_tokens.is_some()));
+                    MobileTool {
+                        id: tool.id,
+                        installation: tool.installation,
+                        process_status: tool.process_status,
+                        task_status: tool.task_status,
+                        session_count: sessions.map(<[Session]>::len),
+                        resources: tool.resources.clone(),
+                        observed_session_usage: usage
+                            .and_then(|session| session.total_tokens.clone()),
+                        observed_usage_at: usage.map(|session| session.updated_at),
+                        service_usage: tool.service_usage.clone(),
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ProviderCache(Arc<RwLock<Option<Arc<ProviderSnapshot>>>>);
+
+impl ProviderCache {
+    pub fn latest(&self) -> Option<Arc<ProviderSnapshot>> {
+        self.0.read().ok()?.clone()
+    }
+}
+
+pub struct ProviderScan {
+    cache: ProviderCache,
+    catalog: discovery::Catalog,
+    journal: codex::Journal,
+    last_poll: Option<Instant>,
+    revision: u32,
+}
+
+impl ProviderScan {
+    pub fn new(cache: ProviderCache) -> Self {
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from);
+        let codex_home = std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.as_ref().map(|home| home.join(".codex")));
+        Self {
+            cache,
+            catalog: discovery::Catalog::new(home),
+            revision: 0,
+            last_poll: None,
+            journal: codex::Journal::new(codex_home, std::env::var("CODEX_THREAD_ID").ok()),
+        }
+    }
+
+    pub fn observe(&mut self, sample: &Sample, manual: bool) -> Option<Arc<ProviderSnapshot>> {
+        if !manual
+            && self
+                .last_poll
+                .is_some_and(|last| last.elapsed() < Duration::from_secs(5))
+        {
+            return None;
+        }
+        self.last_poll = Some(Instant::now());
+        self.catalog.refresh(manual);
+        self.journal.refresh(manual);
+        let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let resources = match &sample.processes {
+            Metric::Available(rows) => Some(process::aggregate(rows)),
+            Metric::Unavailable => None,
+        };
+        let tools = ADAPTERS
+            .iter()
+            .map(|adapter| {
+                let id = adapter.id();
+                let installation = self.catalog.installations.get(&id);
+                let process_status = if id == ToolId::Cline || resources.is_none() {
+                    Status::Unknown
+                } else if resources
+                    .as_ref()
+                    .is_some_and(|items| items.contains_key(&id))
+                {
+                    Status::Running
+                } else if installation.is_some() {
+                    Status::Idle
+                } else {
+                    Status::Unknown
+                };
+                let resources = resources.as_ref().and_then(|items| items.get(&id)).cloned();
+                let AdapterData {
+                    sessions,
+                    calls,
+                    service_usage,
+                } = adapter.read(&self.journal, process_status, now);
+                let task_status = if let Some(sessions) = &sessions {
+                    [Status::Active, Status::Error, Status::Stale, Status::Idle]
+                        .into_iter()
+                        .find(|status| {
+                            sessions
+                                .iter()
+                                .any(|session| session.task.status == *status)
+                        })
+                        .unwrap_or(Status::Unknown)
+                } else if let Some(call) = calls.as_ref().and_then(|calls| calls.first()) {
+                    if now.saturating_sub(call.finished_at) > 180_000 {
+                        Status::Stale
+                    } else {
+                        call.status
+                    }
+                } else {
+                    Status::Unavailable
+                };
+                let mut sources = Vec::new();
+                if let Some(installation) = installation {
+                    sources.push(installation.source);
+                }
+                if resources.is_some() {
+                    sources.push("process_snapshot");
+                }
+                if sessions.is_some() {
+                    sources.push("codex_rollout");
+                }
+                if calls.is_some() || service_usage.is_some() {
+                    sources.push("mcp_rollout");
+                }
+                Tool {
+                    id,
+                    name: id.name(),
+                    version: installation.and_then(|item| item.version.clone()),
+                    installation: if installation.is_some() || resources.is_some() {
+                        Status::Installed
+                    } else {
+                        Status::Unknown
+                    },
+                    process_status,
+                    task_status,
+                    resources,
+                    sessions,
+                    calls,
+                    service_usage,
+                    updated_at: now,
+                    confidence: if sources.is_empty() {
+                        "unknown"
+                    } else {
+                        "observed"
+                    },
+                    sources,
+                    capabilities: adapter.capabilities(),
+                }
+            })
+            .collect();
+        self.revision = self.revision.checked_add(1)?;
+        let result = Arc::new(ProviderSnapshot {
+            schema_version: 1,
+            revision: self.revision,
+            updated_at: now,
+            tools,
+        });
+        if let Ok(mut cached) = self.cache.0.write() {
+            *cached = Some(result.clone());
+        }
+        Some(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restricted_mobile_projection_exposes_counts_and_aggregate_usage_only() {
+        let tool = Tool {
+            id: ToolId::CodexVscode,
+            name: "Desktop label",
+            version: None,
+            installation: Status::Installed,
+            process_status: Status::Running,
+            task_status: Status::Unknown,
+            resources: None,
+            sessions: Some(vec![Session {
+                id: "private identifier".into(),
+                parent_id: Some("private parent".into()),
+                role: Some("private role".into()),
+                model: Some("private model".into()),
+                project: Some("private project".into()),
+                engine_version: None,
+                current: true,
+                updated_at: 4,
+                total_tokens: Some(Tokens {
+                    total: Some(8),
+                    ..Tokens::default()
+                }),
+                limits: None,
+                task: Task::default(),
+                tool: None,
+            }]),
+            calls: None,
+            service_usage: None,
+            updated_at: 5,
+            sources: vec!["codex_rollout"],
+            confidence: "observed",
+            capabilities: CodexAdapter(ToolId::CodexVscode).capabilities(),
+        };
+        let snapshot = ProviderSnapshot {
+            schema_version: 1,
+            revision: 1,
+            updated_at: 5,
+            tools: vec![tool],
+        };
+        let mobile = serde_json::to_value(snapshot.for_mobile()).unwrap();
+        let tool = &mobile["tools"][0];
+        assert_eq!(mobile["schemaVersion"], 1);
+        assert_eq!(tool["sessionCount"], 1);
+        assert_eq!(tool["observedSessionUsage"]["total"], 8);
+        for key in [
+            "sessions",
+            "calls",
+            "sources",
+            "path",
+            "project",
+            "processes",
+            "prompt",
+            "role",
+        ] {
+            assert!(tool.get(key).is_none());
+        }
+        assert!(!mobile.to_string().contains("private"));
+    }
+}

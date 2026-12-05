@@ -2,7 +2,7 @@
 
 ## Desktop application
 
-React renders the localized application shell in the Tauri WebView. Vite builds the frontend. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard and Settings have functional routes. The other routes share a single development placeholder.
+React renders the localized application shell in the Tauri WebView. Vite builds the frontend. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, and Settings have functional routes. The remaining routes share a development placeholder.
 
 The light and dark palettes share semantic CSS tokens in `src/index.css`. Tailwind utilities and the button, panel and status components consume the same tokens. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
@@ -29,6 +29,12 @@ One Rust worker owns the collectors and their OS handles. It samples immediately
 Desktop telemetry schema 1 has a session-local monotonic revision, Unix measurement time in milliseconds and typed CPU, memory, GPU, disk, process and OS fields. Bytes and seconds are integers. CPU and GPU load values are percentages. Metrics use `{"status":"available","value":...}` or `{"status":"unavailable"}`. The sampler retains the latest measurement in memory.
 
 The shell keeps at most 61 CPU and RAM points within 60 seconds of the latest measurement. The Dashboard positions each point by its timestamp. Missing values and skipped revisions split the trend lines. Each point records the refresh interval for gap detection when the interval changes. History stays in the WebView's memory during navigation and resets when the app restarts.
+
+### Provider adapters
+
+The existing telemetry worker hands its process sample to the provider registry. Provider scans have their own refresh cadence on that worker. Manual refresh wakes the worker and reuses the latest system sample. Installation discovery is cached. Codex rollout readers keep byte offsets and bounded per-file state in memory.
+
+`get_providers` reads the cached schema-1 snapshot. The shell maintains one subscription to `acc://providers/snapshot` across routes. `ProviderSnapshot::for_mobile()` exposes a separate allowlist of provider statuses, recorded session counts, available process totals, and observed usage. Session identifiers, projects, models, roles, paths and individual calls stay on the desktop. [Provider adapters](PROVIDER_ADAPTERS.md)
 
 `sysinfo` provides hardware identity, disk capacity, process and OS information. Windows `GetSystemTimes` and `GlobalMemoryStatusEx` provide host load and RAM. CPU load measures busy time and needs two observations. On Windows hosts with more than 64 logical processors, global load is unavailable to avoid reporting a processor group's load as the whole system. Process RAM counts the working set on Windows. Some protected or newly started processes have unavailable values. Local volumes are rediscovered every 30 seconds.
 

@@ -7,6 +7,7 @@ import {
   Smartphone,
   type LucideIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { Panel } from "@/components/ui/panel";
 import { Status } from "@/components/ui/status";
 import type { Locale } from "@/state/snapshot";
@@ -71,9 +72,11 @@ export function Dashboard({
   sample,
   history,
   status,
+  summary,
 }: ReturnType<typeof useTelemetry> & {
   locale: Locale;
   interval: number;
+  summary?: ReactNode;
 }) {
   const copy = messages[locale];
   const format = formatters[locale];
@@ -281,6 +284,8 @@ export function Dashboard({
           <Status>{copy.connectStatus}</Status>
         </Panel>
       </div>
+
+      {summary}
 
       {gpus.length > 1 && (
         <Panel className="adapter-panel">

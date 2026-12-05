@@ -3,6 +3,7 @@
 mod settings;
 mod state;
 
+use ai_control_center::providers::{ProviderCache, ProviderScan, ProviderSnapshot, PROVIDER_EVENT};
 use ai_control_center::telemetry::{Monitor, Sample, TELEMETRY_EVENT};
 use settings::{Change, Locale, SettingsStore};
 use state::{AppState, Snapshot, SNAPSHOT_EVENT};
@@ -46,6 +47,21 @@ async fn get_telemetry(monitor: State<'_, Monitor>) -> Result<Option<Arc<Sample>
     Ok(monitor.latest())
 }
 
+#[tauri::command]
+async fn get_providers(
+    cache: State<'_, ProviderCache>,
+) -> Result<Option<Arc<ProviderSnapshot>>, &'static str> {
+    Ok(cache.latest())
+}
+
+#[tauri::command]
+fn refresh_providers(monitor: State<'_, Monitor>) -> Result<(), &'static str> {
+    monitor
+        .refresh_providers()
+        .then_some(())
+        .ok_or("Provider monitor is unavailable.")
+}
+
 fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::Error>> {
     let directory = app.path().app_local_data_dir()?;
     std::fs::create_dir_all(&directory)?;
@@ -61,11 +77,21 @@ fn main() {
                 .ok();
             let state = AppState::new(store);
             let interval = u64::from(state.snapshot()?.settings.interval_seconds);
-            let monitor = Monitor::start(Duration::from_secs(interval), move |sample| {
-                if let Err(error) = handle.emit_to("main", TELEMETRY_EVENT, sample) {
-                    eprintln!("Failed to deliver {TELEMETRY_EVENT}: {error}");
+            let cache = ProviderCache::default();
+            let mut providers = ProviderScan::new(cache.clone());
+            let monitor = Monitor::start(Duration::from_secs(interval), move |sample, manual| {
+                if !manual {
+                    if let Err(error) = handle.emit_to("main", TELEMETRY_EVENT, sample.clone()) {
+                        eprintln!("Failed to deliver {TELEMETRY_EVENT}: {error}");
+                    }
+                }
+                if let Some(snapshot) = providers.observe(&sample, manual) {
+                    if let Err(error) = handle.emit_to("main", PROVIDER_EVENT, snapshot) {
+                        eprintln!("Failed to deliver {PROVIDER_EVENT}: {error}");
+                    }
                 }
             })?;
+            app.manage(cache);
             app.manage(state);
             app.manage(monitor);
             Ok(())
@@ -74,7 +100,9 @@ fn main() {
             get_snapshot,
             set_locale,
             set_setting,
-            get_telemetry
+            get_telemetry,
+            get_providers,
+            refresh_providers
         ])
         .build(tauri::generate_context!())
         .expect("failed to build AI Control Center")

@@ -4,6 +4,8 @@
 
 A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally. AI Connect pairing is planned.
 
+AI Task Manager passively detects local tools and reads supported Codex session metadata. It distinguishes running processes from recorded task activity and shows available token usage, quota windows, and agent relationships. [Provider adapters](docs/PROVIDER_ADAPTERS.md)
+
 ## Run on Windows
 
 Install Node.js 22.13+ (22.x, 24.x or 26.x), the stable Rust MSVC toolchain with `rustfmt` and `clippy`, the Visual Studio C++ x64 toolchain, Windows SDK and WebView2 Runtime. Reopen your terminal after installing Rust so it sees Cargo on `PATH`.
