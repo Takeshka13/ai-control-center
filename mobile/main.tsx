@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "@/components/ui/button";
 import { Status } from "@/components/ui/status";
+import { isTheme, themeIds, themeLabel, type Theme } from "@/themes/registry";
+import { useTheme } from "@/themes/use-theme";
 import { isStale, type Agent, type Tokens, type Tool } from "./connection";
 import { shortRequest, useMonitor } from "./use-monitor";
 
@@ -50,8 +52,6 @@ const translations = {
     total: "Total",
     language: "Language",
     theme: "Theme",
-    dark: "Dark",
-    light: "Light",
     full: "Full screen",
     exit: "Exit full screen",
     install: "Use the browser install menu if available.",
@@ -112,8 +112,6 @@ const translations = {
     total: "Всего",
     language: "Язык",
     theme: "Тема",
-    dark: "Тёмная",
-    light: "Светлая",
     full: "На весь экран",
     exit: "Выйти из полноэкранного режима",
     install: "Установите через меню браузера, если доступно.",
@@ -308,9 +306,11 @@ function App() {
       ? "ru"
       : "en";
   });
-  const [theme, setTheme] = useState(() =>
-    pref("acc-theme") === "light" ? "light" : "dark",
-  );
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = pref("acc-theme");
+    return isTheme(saved) ? saved : "dark";
+  });
+  useTheme(theme);
   const [mode, setMode] = useState<"checking" | "pair" | "monitor">("checking");
   const [claim, setClaim] = useState<string>();
   const [verification, setVerification] = useState<string>();
@@ -354,7 +354,6 @@ function App() {
       : `${number.format(used / 1024 ** 3)} / ${number.format(total / 1024 ** 3)} GiB`;
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
     document.documentElement.lang = locale;
     savePref("acc-language", locale);
     savePref("acc-theme", theme);
@@ -686,16 +685,15 @@ function App() {
                   {c.theme}
                   <select
                     value={theme}
-                    onChange={(event) =>
-                      setTheme(
-                        event.currentTarget.value === "light"
-                          ? "light"
-                          : "dark",
-                      )
-                    }
+                    onChange={({ currentTarget: { value } }) => {
+                      if (isTheme(value)) setTheme(value);
+                    }}
                   >
-                    <option value="dark">{c.dark}</option>
-                    <option value="light">{c.light}</option>
+                    {themeIds.map((id) => (
+                      <option key={id} value={id}>
+                        {themeLabel(id, locale)}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <p>

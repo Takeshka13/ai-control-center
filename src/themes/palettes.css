@@ -1,0 +1,240 @@
+@layer base {
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --ds-background: #101116;
+    --ds-surface: #191b23;
+    --ds-shell: #14151c;
+    --ds-border: #292c37;
+    --ds-text: #f1f0f7;
+    --ds-muted: #a7a9ba;
+    --ds-accent: #9275f5;
+    --ds-on-accent: #101116;
+    --ds-accent-ink: #9275f5;
+    --ds-success: #38c99a;
+    --ds-warning: #f4b85a;
+    --ds-danger: #ef646e;
+    --ds-hover: #22242e;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --ds-background: #f5f5fa;
+    --ds-surface: #ffffff;
+    --ds-shell: #f0eff7;
+    --ds-border: #dedeea;
+    --ds-text: #1d2030;
+    --ds-muted: #555b71;
+    --ds-accent: #6343c4;
+    --ds-on-accent: #ffffff;
+    --ds-accent-ink: #6343c4;
+    --ds-success: #087c59;
+    --ds-warning: #80540a;
+    --ds-danger: #a93041;
+    --ds-hover: #eae8f5;
+  }
+
+  [data-theme="electric-night"] {
+    color-scheme: dark;
+    --ds-background: #00120b;
+    --ds-surface: #10241c;
+    --ds-shell: #0b1c15;
+    --ds-border: #2b4237;
+    --ds-text: #ecfff2;
+    --ds-muted: #acc7b5;
+    --ds-accent: #c200fb;
+    --ds-on-accent: #000000;
+    --ds-accent-ink: #e695ff;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="burgundy"] {
+    color-scheme: dark;
+    --ds-background: #151515;
+    --ds-surface: #241b20;
+    --ds-shell: #1d171a;
+    --ds-border: #49313b;
+    --ds-text: #fff2f5;
+    --ds-muted: #cfabb7;
+    --ds-accent: #93032e;
+    --ds-on-accent: #ffffff;
+    --ds-accent-ink: #ff92b0;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="cyberpunk"] {
+    color-scheme: dark;
+    --ds-background: #101014;
+    --ds-surface: #202027;
+    --ds-shell: #18181e;
+    --ds-border: #424237;
+    --ds-text: #faf9ed;
+    --ds-muted: #c7c4a4;
+    --ds-accent: #fcee09;
+    --ds-on-accent: #101014;
+    --ds-accent-ink: #fcee09;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="deep-ocean"] {
+    color-scheme: dark;
+    --ds-background: #030d1c;
+    --ds-surface: #102137;
+    --ds-shell: #0a182a;
+    --ds-border: #2c425d;
+    --ds-text: #ecf7ff;
+    --ds-muted: #a9c5de;
+    --ds-accent: #00b4d8;
+    --ds-on-accent: #061622;
+    --ds-accent-ink: #73d7ee;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="emerald"] {
+    color-scheme: dark;
+    --ds-background: #071a12;
+    --ds-surface: #10291f;
+    --ds-shell: #0c2219;
+    --ds-border: #2d493c;
+    --ds-text: #edfff5;
+    --ds-muted: #a4c8b7;
+    --ds-accent: #00d084;
+    --ds-on-accent: #071a12;
+    --ds-accent-ink: #65e4ae;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="inferno"] {
+    color-scheme: dark;
+    --ds-background: #180d0d;
+    --ds-surface: #2a1919;
+    --ds-shell: #211313;
+    --ds-border: #533534;
+    --ds-text: #fff1ec;
+    --ds-muted: #d4b0a9;
+    --ds-accent: #ff4500;
+    --ds-on-accent: #160806;
+    --ds-accent-ink: #ff946a;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="midnight-blue"] {
+    color-scheme: dark;
+    --ds-background: #080c20;
+    --ds-surface: #161d36;
+    --ds-shell: #10152a;
+    --ds-border: #343e64;
+    --ds-text: #edf0ff;
+    --ds-muted: #b8bfe2;
+    --ds-accent: #4361ee;
+    --ds-on-accent: #ffffff;
+    --ds-accent-ink: #a8b7ff;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="sakura"] {
+    color-scheme: dark;
+    --ds-background: #20151e;
+    --ds-surface: #33232f;
+    --ds-shell: #291d28;
+    --ds-border: #574052;
+    --ds-text: #fff1fa;
+    --ds-muted: #d5b8cc;
+    --ds-accent: #ff85a1;
+    --ds-on-accent: #20151e;
+    --ds-accent-ink: #ff9bb2;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="arctic"] {
+    color-scheme: dark;
+    --ds-background: #111820;
+    --ds-surface: #202c38;
+    --ds-shell: #19222c;
+    --ds-border: #394b5e;
+    --ds-text: #f0f8ff;
+    --ds-muted: #b3c9dc;
+    --ds-accent: #82cfff;
+    --ds-on-accent: #111820;
+    --ds-accent-ink: #82cfff;
+    --ds-success: #59d9a7;
+    --ds-warning: #ffc779;
+    --ds-danger: #ff8b95;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="matcha"] {
+    color-scheme: light;
+    --ds-background: #f1f4e8;
+    --ds-surface: #e2e8d8;
+    --ds-shell: #e8ede0;
+    --ds-border: #bbc7ad;
+    --ds-text: #252e1d;
+    --ds-muted: #495641;
+    --ds-accent: #718355;
+    --ds-on-accent: #000000;
+    --ds-accent-ink: #425632;
+    --ds-success: #066044;
+    --ds-warning: #754805;
+    --ds-danger: #9b2938;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+
+  [data-theme="porcelain"] {
+    color-scheme: light;
+    --ds-background: #f7f5f2;
+    --ds-surface: #eae6e2;
+    --ds-shell: #f0ece9;
+    --ds-border: #d0c4bd;
+    --ds-text: #2a2330;
+    --ds-muted: #594d60;
+    --ds-accent: #7856c8;
+    --ds-on-accent: #ffffff;
+    --ds-accent-ink: #543497;
+    --ds-success: #066044;
+    --ds-warning: #754805;
+    --ds-danger: #9b2938;
+    --ds-hover: color-mix(in srgb, var(--ds-accent-ink) 8%, var(--ds-surface));
+  }
+  :root,
+  [data-theme] {
+    --ds-elevated: var(--ds-shell);
+    --ds-selected: color-mix(
+      in srgb,
+      var(--ds-accent-ink) 16%,
+      var(--ds-surface)
+    );
+    --ds-focus: var(--ds-accent-ink);
+    --ds-control-border: color-mix(
+      in srgb,
+      var(--ds-muted) 72%,
+      var(--ds-background)
+    );
+    --ds-chart-cpu: var(--ds-accent-ink);
+    --ds-chart-ram: var(--ds-success);
+  }
+}

@@ -18,7 +18,7 @@
   padding: 0 0.25rem 0.45rem;
 }
 .mobile-header svg {
-  color: var(--ds-accent);
+  color: var(--ds-accent-ink);
 }
 .mobile-header h1 {
   font-size: 1.15rem;
@@ -46,10 +46,10 @@
 }
 .mobile-nav [aria-current] {
   color: var(--ds-text);
-  background: var(--ds-hover);
+  background: var(--ds-selected);
 }
 .mobile-nav [aria-current] svg {
-  color: var(--ds-accent);
+  color: var(--ds-accent-ink);
 }
 .mobile-main,
 .mobile-card,
@@ -102,7 +102,7 @@
   min-height: 2.75rem;
   max-width: 100%;
   background: var(--ds-background);
-  border: 1px solid var(--ds-border);
+  border: 1px solid var(--ds-control-border);
   border-radius: 0.4rem;
   padding: 0.4rem;
 }

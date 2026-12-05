@@ -15,7 +15,6 @@ export const messages = {
     preferences: "Application preferences",
     theme: "Appearance",
     themeHint: "Choose the workspace color scheme.",
-    themes: { dark: "Dark", light: "Light", system: "System" },
     refreshInterval: "Telemetry refresh",
     intervalHint: "How often system metrics are measured.",
     telemetryStatus: {
@@ -74,7 +73,6 @@ export const messages = {
     preferences: "Настройки приложения",
     theme: "Оформление",
     themeHint: "Цветовая схема рабочей области.",
-    themes: { dark: "Тёмная", light: "Светлая", system: "Системная" },
     refreshInterval: "Обновление телеметрии",
     intervalHint: "Частота измерения системных показателей.",
     telemetryStatus: {

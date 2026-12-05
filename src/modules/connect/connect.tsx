@@ -214,7 +214,7 @@ export function ConnectPage({
     timeStyle: "medium",
   });
   const field =
-    "w-full rounded-md border border-border bg-background px-2 py-2";
+    "w-full rounded-md border border-[var(--ds-control-border)] bg-background px-2 py-2";
   const button = "px-3 py-2";
   const visiblePair =
     status?.running && status.inviteAvailable ? pairing : undefined;
@@ -364,7 +364,7 @@ export function ConnectPage({
             <label className="flex gap-2 items-start">
               <input
                 type="checkbox"
-                className="mt-1 accent-primary"
+                className="mt-1 accent-[var(--ds-accent-ink)]"
                 checked={consent}
                 onChange={(event) => setConsent(event.currentTarget.checked)}
               />

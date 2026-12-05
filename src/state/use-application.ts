@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { useTheme } from "@/themes/use-theme";
 import { subscribeToFeed } from "./subscribe-to-feed";
 import {
   isSnapshot,
@@ -43,19 +44,7 @@ export function useApplication() {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const theme = snapshot?.theme ?? "dark";
-  useEffect(() => {
-    const preference = window.matchMedia("(prefers-color-scheme: light)");
-    function applyTheme() {
-      document.documentElement.dataset.theme =
-        theme === "system" ? (preference.matches ? "light" : "dark") : theme;
-    }
-    applyTheme();
-    if (theme === "system") {
-      preference.addEventListener("change", applyTheme);
-      return () => preference.removeEventListener("change", applyTheme);
-    }
-  }, [theme]);
+  const systemLight = useTheme(snapshot?.theme ?? "dark");
 
   async function save(command: string, args: Record<string, unknown>) {
     setPending(true);
@@ -76,6 +65,7 @@ export function useApplication() {
     settingsError,
     locale,
     pending,
+    systemLight,
     changeLocale: (locale: Locale) => save("set_locale", { locale }),
     changeTheme: (value: Theme) =>
       save("set_setting", { change: { key: "theme", value } }),

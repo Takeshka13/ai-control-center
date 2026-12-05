@@ -4,11 +4,11 @@
 
 React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
 
-The light and dark palettes share semantic CSS tokens in `src/index.css`. Tailwind utilities and the button, panel and status components consume the same tokens. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
+The theme collection in `src/themes` shares semantic CSS tokens across desktop and AI Connect. Original is the original dark setting. Light and system-following settings remain available. Tailwind utilities, controls, navigation, previews and charts consume the shared tokens. The mobile browser saves its choice independently in local storage. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
 ## Settings
 
-Bundled SQLite stores a single settings row at `<Tauri app_local_data_dir>/settings.sqlite3`. On Windows, this resolves to `%LOCALAPPDATA%\dev.aicontrolcenter.desktop\settings.sqlite3`. The initial migration creates the schema and sets `PRAGMA user_version = 1` in one transaction. Defaults are English, dark theme and a two-second refresh interval. Supported intervals are 1, 2, 5, 10 and 30 seconds. The system theme follows the OS preference. Settings commands serialize writes, commit before publishing changed state and work off the UI thread.
+Bundled SQLite stores a single settings row at `<Tauri app_local_data_dir>/settings.sqlite3`. On Windows, this resolves to `%LOCALAPPDATA%\dev.aicontrolcenter.desktop\settings.sqlite3`. Schema 2 extends the list of allowed theme IDs and preserves all version-1 preferences in one transaction. Defaults are English, dark theme and a two-second refresh interval. Supported intervals are 1, 2, 5, 10 and 30 seconds. Settings commands serialize writes, commit before publishing changed state and work off the UI thread.
 
 An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice on Settings. A failed write preserves the last committed settings. SQLite stores only the three preferences. Secret storage and telemetry history have separate scopes.
 

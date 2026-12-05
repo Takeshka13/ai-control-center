@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./themes/palettes.css";
 
 @theme inline {
   --color-background: var(--ds-background);
@@ -9,42 +10,13 @@
   --color-primary: var(--ds-accent);
   --color-primary-foreground: var(--ds-on-accent);
   --color-accent: var(--ds-hover);
-  --color-ring: var(--ds-accent);
+  --color-ring: var(--ds-focus);
 }
 
 @layer base {
   :root {
-    color-scheme: dark;
-    --ds-background: #101116;
-    --ds-shell: #14151c;
-    --ds-surface: #191b23;
-    --ds-border: #292c37;
-    --ds-text: #f1f0f7;
-    --ds-muted: #a7a9ba;
-    --ds-accent: #9275f5;
-    --ds-on-accent: #101116;
-    --ds-success: #38c99a;
-    --ds-warning: #f4b85a;
-    --ds-danger: #ef646e;
-    --ds-hover: #22242e;
     --ds-radius: 0.65rem;
     --ds-gap: 0.75rem;
-  }
-
-  :root[data-theme="light"] {
-    color-scheme: light;
-    --ds-background: #f5f5fa;
-    --ds-shell: #f0eff7;
-    --ds-surface: #ffffff;
-    --ds-border: #dedeea;
-    --ds-text: #1d2030;
-    --ds-muted: #555b71;
-    --ds-accent: #6343c4;
-    --ds-on-accent: #ffffff;
-    --ds-success: #087c59;
-    --ds-warning: #80540a;
-    --ds-danger: #a93041;
-    --ds-hover: #eae8f5;
   }
 
   html,
@@ -61,8 +33,8 @@
       system-ui,
       sans-serif;
   }
-  :where(a, button, select, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--ds-accent);
+  :where(a, button, input, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ds-focus);
     outline-offset: 2px;
   }
   :where(h1, h2, p, dd) {
@@ -95,7 +67,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--ds-shell);
+    background: var(--ds-elevated);
     border-inline-end: 1px solid var(--ds-border);
   }
   .sidebar-brand {
@@ -117,8 +89,8 @@
     width: 2rem;
     height: 2rem;
     border-radius: 0.5rem;
-    color: var(--ds-accent);
-    background: color-mix(in srgb, var(--ds-accent) 15%, var(--ds-surface));
+    color: var(--ds-accent-ink);
+    background: var(--ds-selected);
   }
   .sidebar-nav {
     overflow-y: auto;
@@ -156,11 +128,11 @@
   }
   .rail-link[aria-current="page"] {
     color: var(--ds-text);
-    background: color-mix(in srgb, var(--ds-accent) 16%, var(--ds-surface));
-    border-color: color-mix(in srgb, var(--ds-accent) 26%, var(--ds-border));
+    background: var(--ds-selected);
+    border-color: var(--ds-border);
   }
   .rail-link[aria-current="page"] svg {
-    color: var(--ds-accent);
+    color: var(--ds-accent-ink);
   }
   .rail-link:focus-visible {
     outline-offset: -2px;
@@ -351,11 +323,11 @@
   }
   [data-resource="cpu"] h2 svg,
   .trend[data-series="cpu"] {
-    --series-color: var(--ds-accent);
+    --series-color: var(--ds-chart-cpu);
   }
   [data-resource="ram"] h2 svg,
   .trend[data-series="ram"] {
-    --series-color: var(--ds-success);
+    --series-color: var(--ds-chart-ram);
   }
   .resource h2 svg {
     color: var(--series-color, var(--ds-muted));
@@ -462,7 +434,7 @@
   .disk-meter span {
     display: block;
     height: 100%;
-    background: var(--ds-accent);
+    background: var(--ds-accent-ink);
   }
   .adapter-panel summary {
     cursor: pointer;
@@ -485,6 +457,84 @@
   .settings-panel {
     padding: 0 0.95rem;
   }
+  .theme-collection {
+    margin-top: var(--ds-gap);
+  }
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .theme-card {
+    min-width: 0;
+    padding: 0.35rem;
+    border: 1px solid var(--ds-control-border);
+    border-radius: 0.45rem;
+    background: var(--ds-background);
+    text-align: start;
+  }
+  .theme-card:hover {
+    background: var(--ds-hover);
+  }
+  .theme-card[aria-pressed="true"] {
+    border-color: var(--ds-focus);
+    background: var(--ds-selected);
+  }
+  .theme-card:disabled {
+    cursor: default;
+  }
+  .theme-card-caption {
+    min-height: 1.65rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.25rem;
+    padding-inline: 0.15rem;
+  }
+  .theme-card-caption svg {
+    flex: none;
+    color: var(--ds-accent-ink);
+  }
+  .theme-preview {
+    display: grid;
+    grid-template-columns: 1fr 4fr;
+    grid-template-rows: 1fr auto;
+    gap: 0.22rem;
+    height: 3.4rem;
+    padding: 0.3rem;
+    border-radius: 0.3rem;
+    background: var(--ds-background);
+  }
+  .theme-preview-rail {
+    background: var(--ds-elevated);
+    border-inline-start: 2px solid var(--ds-accent);
+  }
+  .theme-preview-content {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.15rem;
+  }
+  .theme-preview-content i {
+    background: var(--ds-surface);
+    border: 1px solid var(--ds-border);
+  }
+  .theme-preview-content i:first-child {
+    grid-column: span 2;
+    border-top-color: var(--ds-accent);
+  }
+  .theme-swatches {
+    display: flex;
+    grid-column: span 2;
+  }
+  .theme-swatches i {
+    flex: 1;
+    height: 0.35rem;
+    background: var(--ds-accent);
+    box-shadow: inset 0 0 0 1px var(--ds-border);
+  }
+  .theme-swatches i:nth-child(2) { background: var(--ds-background); }
+  .theme-swatches i:nth-child(3) { background: var(--ds-surface); }
   .setting {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) minmax(8rem, 12rem);
@@ -512,7 +562,7 @@
     min-width: 0;
     width: 100%;
     min-height: 2.1rem;
-    border: 1px solid var(--ds-border);
+    border: 1px solid var(--ds-control-border);
     border-radius: 0.4rem;
     background: var(--ds-background);
     padding: 0.25rem 0.5rem;
@@ -533,7 +583,7 @@
     padding: 1.25rem;
   }
   .future-page svg {
-    color: var(--ds-accent);
+    color: var(--ds-accent-ink);
     flex: none;
   }
   .future-page h2 {
@@ -594,7 +644,7 @@
     gap: 0.85rem;
   }
   .provider-overview > svg {
-    color: var(--ds-accent);
+    color: var(--ds-accent-ink);
     flex: none;
   }
   :is(.provider-overview, .task-summary) > dl {
@@ -618,7 +668,7 @@
   }
   .task-summary a {
     margin-inline-start: auto;
-    color: var(--ds-accent);
+    color: var(--ds-accent-ink);
     font-weight: 650;
   }
   .task-summary a:hover {

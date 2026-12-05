@@ -2,7 +2,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 pub const INTERVALS: [u32; 5] = [1, 2, 5, 10, 30];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -14,12 +14,56 @@ pub enum Locale {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Theme {
     #[default]
     Dark,
     Light,
     System,
+    ElectricNight,
+    Burgundy,
+    Cyberpunk,
+    DeepOcean,
+    Emerald,
+    Inferno,
+    MidnightBlue,
+    Sakura,
+    Arctic,
+    Matcha,
+    Porcelain,
+}
+
+impl Theme {
+    const KEYS: &[(Self, &str)] = &[
+        (Self::Dark, "dark"),
+        (Self::Light, "light"),
+        (Self::System, "system"),
+        (Self::ElectricNight, "electric-night"),
+        (Self::Burgundy, "burgundy"),
+        (Self::Cyberpunk, "cyberpunk"),
+        (Self::DeepOcean, "deep-ocean"),
+        (Self::Emerald, "emerald"),
+        (Self::Inferno, "inferno"),
+        (Self::MidnightBlue, "midnight-blue"),
+        (Self::Sakura, "sakura"),
+        (Self::Arctic, "arctic"),
+        (Self::Matcha, "matcha"),
+        (Self::Porcelain, "porcelain"),
+    ];
+
+    fn key(self) -> &'static str {
+        Self::KEYS
+            .iter()
+            .find(|(theme, _)| *theme == self)
+            .expect("registered theme")
+            .1
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::KEYS
+            .iter()
+            .find_map(|&(theme, value)| (key == value).then_some(theme))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -60,21 +104,32 @@ impl SettingsStore {
         let migration = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i32 = migration.pragma_query_value(None, "user_version", |row| row.get(0))?;
         match version {
-            0 => {
-                migration.execute_batch(
-                    "CREATE TABLE settings (
+            0 | 1 => {
+                let keys = Theme::KEYS
+                    .iter()
+                    .map(|(_, key)| format!("'{key}'"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                migration.execute_batch(&format!(
+                    "CREATE TABLE settings_v2 (
                         id INTEGER PRIMARY KEY CHECK (id = 1),
                         locale TEXT NOT NULL CHECK (locale IN ('en', 'ru')),
-                        theme TEXT NOT NULL CHECK (theme IN ('dark', 'light', 'system')),
+                        theme TEXT NOT NULL CHECK (theme IN ({keys})),
                         interval_seconds INTEGER NOT NULL CHECK (interval_seconds IN (1, 2, 5, 10, 30))
                     ) STRICT;",
-                )?;
-                let defaults = Settings::default();
-                migration.execute(
-                    "INSERT INTO settings (id, locale, theme, interval_seconds)
-                     VALUES (1, 'en', 'dark', ?1)",
-                    [defaults.interval_seconds],
-                )?;
+                ))?;
+                if version == 0 {
+                    migration.execute(
+                        "INSERT INTO settings_v2 VALUES (1, 'en', 'dark', ?1)",
+                        [Settings::default().interval_seconds],
+                    )?;
+                } else {
+                    migration.execute_batch(
+                        "INSERT INTO settings_v2 SELECT id, locale, theme, interval_seconds FROM settings;
+                         DROP TABLE settings;",
+                    )?;
+                }
+                migration.execute_batch("ALTER TABLE settings_v2 RENAME TO settings;")?;
                 migration.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -104,14 +159,9 @@ impl SettingsStore {
                 )?;
             }
             Change::Theme(theme) => {
-                let value = match theme {
-                    Theme::Dark => "dark",
-                    Theme::Light => "light",
-                    Theme::System => "system",
-                };
                 transaction.execute(
                     "UPDATE settings SET theme = ?1 WHERE id = 1 AND theme <> ?1",
-                    [value],
+                    [theme.key()],
                 )?;
             }
             Change::IntervalSeconds(seconds) => {
@@ -138,12 +188,8 @@ fn read_settings(connection: &Connection) -> rusqlite::Result<Settings> {
                 "ru" => Locale::Ru,
                 _ => return Err(rusqlite::Error::InvalidQuery),
             };
-            let theme = match row.get::<_, String>(1)?.as_str() {
-                "dark" => Theme::Dark,
-                "light" => Theme::Light,
-                "system" => Theme::System,
-                _ => return Err(rusqlite::Error::InvalidQuery),
-            };
+            let theme =
+                Theme::from_key(&row.get::<_, String>(1)?).ok_or(rusqlite::Error::InvalidQuery)?;
             let interval_seconds = row.get(2)?;
             if !INTERVALS.contains(&interval_seconds) {
                 return Err(rusqlite::Error::InvalidQuery);
@@ -160,6 +206,50 @@ fn read_settings(connection: &Connection) -> rusqlite::Result<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_version_one_and_persists_every_theme() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("settings.sqlite3");
+        let legacy = Connection::open(&file).unwrap();
+        legacy
+            .execute_batch(
+                "CREATE TABLE settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                locale TEXT NOT NULL CHECK (locale IN ('en', 'ru')),
+                theme TEXT NOT NULL CHECK (theme IN ('dark', 'light', 'system')),
+                interval_seconds INTEGER NOT NULL CHECK (interval_seconds IN (1, 2, 5, 10, 30))
+             ) STRICT;
+             INSERT INTO settings VALUES (1, 'ru', 'system', 10);
+             PRAGMA user_version=1;",
+            )
+            .unwrap();
+        drop(legacy);
+        assert_eq!(
+            SettingsStore::open(&file).unwrap().load().unwrap(),
+            Settings {
+                locale: Locale::Ru,
+                theme: Theme::System,
+                interval_seconds: 10,
+            }
+        );
+        for &(theme, key) in Theme::KEYS {
+            assert_eq!(serde_json::to_value(theme).unwrap(), key);
+            SettingsStore::open(&file)
+                .unwrap()
+                .update(Change::Theme(theme))
+                .unwrap();
+            let saved = SettingsStore::open(&file).unwrap().load().unwrap();
+            assert_eq!(
+                saved,
+                Settings {
+                    locale: Locale::Ru,
+                    theme,
+                    interval_seconds: 10
+                }
+            );
+        }
+    }
 
     #[test]
     fn migrates_a_new_database_and_reopens_without_resetting_preferences() {

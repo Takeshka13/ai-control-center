@@ -8,6 +8,12 @@ import {
 } from "../src/shell/navigation.ts";
 import { shellMessages } from "../src/shell/messages.ts";
 import { subscribeToFeed } from "../src/state/subscribe-to-feed.ts";
+import {
+  isTheme,
+  palettes,
+  resolveTheme,
+  themeIds,
+} from "../src/themes/registry.ts";
 
 test("all twelve routes have stable, unique links and names in both languages", () => {
   assert.equal(new Set(sections).size, 12);
@@ -86,43 +92,107 @@ function luminance(hex) {
   return red * 0.2126 + green * 0.7152 + blue * 0.0722;
 }
 
-test("both themes define the same semantic colors with readable text and focus contrast", async () => {
+test("all palettes define readable text, status colors, controls and focus", async () => {
   const css = await readFile(
-    new URL("../src/index.css", import.meta.url),
+    new URL("../src/themes/palettes.css", import.meta.url),
     "utf8",
   );
   const palettes = [
-    ...css.matchAll(/:root(?:\[data-theme="light"\])?\s*\{([^}]+)\}/g),
-  ].map(([, rules]) =>
+    ...css.matchAll(/\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g),
+  ].map(([, id, rules]) => [
+    id,
     Object.fromEntries(
       [...rules.matchAll(/--ds-([\w-]+):\s*#([\da-f]{6})/gi)].map(
-        ([, key, value]) => [key, luminance(value)],
+        ([, key, value]) => [key, value],
       ),
     ),
-  );
-  assert.equal(palettes.length, 2);
+  ]);
+  const expected = {
+    dark: "9275f5 101116 191b23",
+    light: "6343c4 f5f5fa ffffff",
+    "electric-night": "c200fb 00120b 10241c",
+    burgundy: "93032e 151515 241b20",
+    cyberpunk: "fcee09 101014 202027",
+    "deep-ocean": "00b4d8 030d1c 102137",
+    emerald: "00d084 071a12 10291f",
+    inferno: "ff4500 180d0d 2a1919",
+    "midnight-blue": "4361ee 080c20 161d36",
+    sakura: "ff85a1 20151e 33232f",
+    arctic: "82cfff 111820 202c38",
+    matcha: "718355 f1f4e8 e2e8d8",
+    porcelain: "7856c8 f7f5f2 eae6e2",
+  };
   assert.deepEqual(
-    Object.keys(palettes[0]).sort(),
-    Object.keys(palettes[1]).sort(),
+    palettes.map(([id]) => id).sort(),
+    Object.keys(expected).sort(),
   );
-  for (const colors of palettes) {
-    for (const surface of ["background", "surface", "shell"]) {
-      for (const marker of [
-        "text",
-        "muted",
-        "accent",
-        "success",
-        "warning",
-        "danger",
-      ]) {
-        const [lighter, darker] = [colors[surface], colors[marker]].sort(
-          (a, b) => b - a,
-        );
+  function ratio(first, second) {
+    const [lighter, darker] = [luminance(first), luminance(second)].sort(
+      (a, b) => b - a,
+    );
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+  function mix(first, second, weight) {
+    return first
+      .match(/../g)
+      .map((value, index) =>
+        Math.round(
+          parseInt(value, 16) * weight +
+            parseInt(second.slice(index * 2, index * 2 + 2), 16) * (1 - weight),
+        )
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("");
+  }
+  for (const [id, colors] of palettes) {
+    assert.equal(
+      [colors.accent, colors.background, colors.surface].join(" "),
+      expected[id],
+    );
+    assert.ok(
+      ratio(colors.accent, colors["on-accent"]) >= 4.5,
+      `${id} primary button`,
+    );
+    const selected = mix(colors["accent-ink"], colors.surface, 0.16);
+    for (const surface of [
+      colors.background,
+      colors.surface,
+      colors.shell,
+      selected,
+    ]) {
+      for (const marker of ["text", "muted"]) {
         assert.ok(
-          (lighter + 0.05) / (darker + 0.05) >= 4.5,
-          `${marker} on ${surface}`,
+          ratio(surface, colors[marker]) >= 4.5,
+          `${id} ${marker} on ${surface}`,
         );
       }
+      assert.ok(ratio(surface, colors["accent-ink"]) >= 3, `${id} focus`);
     }
+    for (const status of ["success", "warning", "danger"]) {
+      assert.ok(
+        ratio(colors[status], mix(colors[status], colors.surface, 0.08)) >= 4.5,
+        `${id} ${status} status`,
+      );
+    }
+    const control = mix(colors.muted, colors.background, 0.72);
+    assert.ok(ratio(colors.background, control) >= 3, `${id} control border`);
   }
+});
+
+test("the theme list agrees with SQLite and handles system and invalid values", async () => {
+  const rust = await readFile(
+    new URL("../src-tauri/src/settings.rs", import.meta.url),
+    "utf8",
+  );
+  assert.deepEqual(
+    [...themeIds].sort(),
+    [...rust.matchAll(/\(Self::\w+, "([^"]+)"\)/g)].map(([, id]) => id).sort(),
+  );
+  assert.equal(new Set(themeIds).size, Object.keys(palettes).length + 1);
+  assert.ok(themeIds.every(isTheme));
+  assert.equal(isTheme("__proto__"), false);
+  assert.equal(resolveTheme("system", true), "light");
+  assert.equal(resolveTheme("system", false), "dark");
+  assert.equal(resolveTheme("burgundy", true), "burgundy");
 });

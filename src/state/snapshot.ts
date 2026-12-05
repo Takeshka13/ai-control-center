@@ -1,5 +1,7 @@
+import { isTheme, type Theme } from "../themes/registry.ts";
+export { isTheme, type Theme } from "../themes/registry.ts";
+
 export type Locale = "en" | "ru";
-export type Theme = "dark" | "light" | "system";
 export const intervals = [1, 2, 5, 10, 30] as const;
 export type Interval = (typeof intervals)[number];
 
@@ -16,10 +18,6 @@ export const SNAPSHOT_EVENT = "acc://app/snapshot";
 
 export function isInterval(value: unknown): value is Interval {
   return intervals.some((interval) => interval === value);
-}
-
-export function isTheme(value: unknown): value is Theme {
-  return value === "dark" || value === "light" || value === "system";
 }
 
 export function isSnapshot(value: unknown): value is Snapshot {
