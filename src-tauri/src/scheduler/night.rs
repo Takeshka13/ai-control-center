@@ -101,6 +101,7 @@ pub struct Report {
     pub models: Vec<String>,
     pub token_total: Option<i64>,
     pub stop: Option<String>,
+    pub comparisons: Vec<super::RunComparison>,
 }
 
 #[cfg(test)]

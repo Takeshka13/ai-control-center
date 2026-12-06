@@ -7,6 +7,7 @@
 - Added notification history, Windows delivery preferences, quiet hours and read-only mobile event summaries.
 - Added opt-in night scheduling, bounded retries and Markdown morning reports.
 - Standardized memory and file-size displays on localized decimal units.
+- Verified real Codex read-only and Workspace Write turns. Added explicit write authorization, mandatory checkpoints, scope checks, turn evidence, and post-run TimeMachine comparisons.
 
 ## 0.1.0-rc.1
 

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import type { Locale } from "@/state/snapshot";
-import type { NightReport, View } from "./types";
+import type { Comparison, NightReport, View } from "./types";
 
 const text = {
   en: {
@@ -13,7 +13,8 @@ const text = {
     report: "Morning report", empty: "No night runs recorded.", planned: "Planned", complete: "Completed", errors: "Errors",
     interrupted: "Interrupted", remaining: "Remaining", duration: "Run time (seconds)", model: "Models",
     tokens: "Observed tokens", checkpoints: "Checkpoints", stop: "Stop reason", unknown: "Unavailable",
-    changes: "Project changes", changesDetail: "Read-only execution. A project comparison was not performed.",
+    changes: "Project changes", changesDetail: "No recorded workspace comparison.",
+    added: "Added", changed: "Modified", removed: "Deleted", compare: "Open comparison in AI TimeMachine", preview: "Open the comparison for the full file list.",
     copy: "Copy report", export: "Export Markdown", copied: "Copied", copyFailed: "Could not copy the report.",
     reasons: { restart: "Application restart", job_limit: "Attempt cap reached", time_limit: "Time limit reached",
       approval_unsupported: "Approval required", interrupted: "Interrupted", checkpoint: "Checkpoint failed",
@@ -27,7 +28,8 @@ const text = {
     report: "Утренний отчёт", empty: "Ночных запусков пока нет.", planned: "Запланировано", complete: "Завершено", errors: "Ошибки",
     interrupted: "Прервано", remaining: "Осталось", duration: "Время выполнения (секунды)", model: "Модели",
     tokens: "Наблюдаемые токены", checkpoints: "Контрольные точки", stop: "Причина остановки", unknown: "Недоступно",
-    changes: "Изменения проектов", changesDetail: "Режим только для чтения. Сравнение файлов проекта не проводилось.",
+    changes: "Изменения проектов", changesDetail: "Сравнения файлов проекта нет.",
+    added: "Добавлено", changed: "Изменено", removed: "Удалено", compare: "Открыть сравнение в AI TimeMachine", preview: "Полный список файлов доступен в сравнении.",
     copy: "Копировать отчёт", export: "Экспорт Markdown", copied: "Скопировано", copyFailed: "Не удалось скопировать отчёт.",
     reasons: { restart: "Перезапуск приложения", job_limit: "Достигнут предел попыток", time_limit: "Истёк лимит времени",
       approval_unsupported: "Требуется подтверждение", interrupted: "Задание прервано", checkpoint: "Ошибка контрольной точки",
@@ -86,9 +88,16 @@ function MorningReport({ locale, report }: { locale: Locale; report: NightReport
     [c.interrupted, report.interrupted], [c.remaining, report.remaining],
     [c.duration, Math.round(report.durationMs / 1000)], [c.model, report.models.join(", ") || c.unknown],
     [c.tokens, report.tokenTotal ?? c.unknown], [c.checkpoints, report.checkpointCount],
-    [c.changes, c.changesDetail], [c.stop, reason],
+    [c.changes, report.comparisons.length || c.changesDetail], [c.stop, reason],
   ];
-  const markdown = `# ${heading}\n\n${rows.map(([label, value]) => `- **${label}** — ${value}`).join("\n")}\n`;
+  const changes = report.comparisons.map((item) => {
+    const header = `### ${c.checkpoints} ${item.checkpoint}\n`;
+    if (!item.changes) return `${header}${c.changesDetail}`;
+    const detail = Object.entries(fileCounts(locale, item.changes)).map(([label, count]) => `- ${label} — ${count}`).join("\n");
+    const files = item.changes.files.map(([kind, path]) => `    ${kind}: ${JSON.stringify(path)}`).join("\n");
+    return `${header}${detail}\n\n${files}${item.changes.truncated ? `\n\n${c.preview}` : ""}`;
+  }).join("\n\n");
+  const markdown = `# ${heading}\n\n${rows.map(([label, value]) => `- **${label}** — ${value}`).join("\n")}\n\n${changes}\n`;
   function download() {
     const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
     const link = document.createElement("a");
@@ -102,6 +111,7 @@ function MorningReport({ locale, report }: { locale: Locale; report: NightReport
   return <section className="scheduler-layout">
     <h3>{heading}</h3>
     <dl>{rows.map(([label, value]) => <div className="data-row" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {report.comparisons.map((comparison) => <ComparisonSummary key={comparison.checkpoint} comparison={comparison} locale={locale} />)}
     <div className="scheduler-actions">
       <Button onClick={() => {
         if (!navigator.clipboard) { setFeedback(c.copyFailed); return; }
@@ -109,5 +119,26 @@ function MorningReport({ locale, report }: { locale: Locale; report: NightReport
       }}>{c.copy}</Button>
       <Button onClick={download}>{c.export}</Button><span role="status">{feedback}</span>
     </div>
+  </section>;
+}
+
+function fileCounts(locale: Locale, changes: NonNullable<Comparison["changes"]>) {
+  const c = text[locale];
+  return { [c.added]: changes.added, [c.changed]: changes.changed, [c.removed]: changes.removed };
+}
+
+export function ComparisonSummary({ comparison, locale }: { comparison: Comparison; locale: Locale }) {
+  const c = text[locale];
+  const {changes} = comparison;
+  const params = new URLSearchParams({project: comparison.project, checkpoint: comparison.checkpoint});
+  const labels = {added:c.added,changed:c.changed,removed:c.removed};
+  return <section className="scheduler-layout">
+    <h3>{c.changes}</h3>
+    {changes ? <>
+      <p>{Object.entries(fileCounts(locale, changes)).map(([label, count]) => `${label} ${count}`).join(" · ")}</p>
+      <ul>{changes.files.map(([kind, path]) => <li key={path}>{labels[kind as keyof typeof labels]} · {path}</li>)}</ul>
+      {changes.truncated && <p>{c.preview}</p>}
+    </> : <p>{c.changesDetail}</p>}
+    <a href={`#/time-machine?${params}`}>{c.compare}</a>
   </section>;
 }

@@ -7,7 +7,7 @@ import { Panel } from "@/components/ui/panel";
 import { sectionHref } from "@/shell/navigation";
 import type { Locale } from "@/state/snapshot";
 import { schedulerCopy } from "./copy";
-import { NightAutomation } from "./night";
+import { ComparisonSummary, NightAutomation } from "./night";
 import { localDateTime, statuses, type Input, type Job, type JobStatus, type Settings, type Summary, type View } from "./types";
 
 type Project = { id: string; name: string; available: boolean };
@@ -19,6 +19,7 @@ const initial: Input = {
   name: "", description: "", prompt: "", project: "", tool: "codex", priority: 1,
   scheduledAt: null, queueOrder: 0, dependency: null, automatic: false, checkpoint: true,
   retries: 0, timeoutMinutes: 10,
+  access: "readOnly", consentWrite: false,
 };
 const editable = new Set<JobStatus>(["draft", "queued", "scheduled", "waitingForQuota", "paused", "requiresConfirmation"]);
 const counts = ["queued", "running", "completed", "failed"] as const;
@@ -140,7 +141,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   }
 
   function edit(job?: Job) {
-    setEditor({ id: job?.id, input: job ?? initial, date: job?.scheduledAt ? localDateTime(job.scheduledAt) : "" });
+    setEditor({ id: job?.id, input: job ? { ...job, consentWrite: false } : initial, date: job?.scheduledAt ? localDateTime(job.scheduledAt) : "" });
     window.requestAnimationFrame(() => nameInput.current?.focus());
   }
 
@@ -158,10 +159,11 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
 
   function run(job: Job) {
     const retry = job.status === "failed" || job.status === "interrupted";
-    if (!window.confirm(retry ? c.confirmRetry : c.confirmRun)) return;
+    const write = job.access === "workspaceWrite";
+    if (!window.confirm(write ? c.confirmWrite : retry ? c.confirmRetry : c.confirmRun)) return;
     const unknown = view?.quotaState === "unknown";
     if (unknown && !window.confirm(c.confirmUnknown)) return;
-    void mutate("run", { id: job.id, confirmUnknown: unknown });
+    void mutate("run", { id: job.id, confirmUnknown: unknown, confirmWrite: write });
   }
 
   const filtered = view?.jobs.filter((job) => (!filter || job.status === filter) && job.name.toLocaleLowerCase(locale).includes(query.toLocaleLowerCase(locale))) ?? [];
@@ -183,7 +185,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
     return <li key={job.id} id={`scheduler-job-${job.id}`} tabIndex={-1} className="scheduler-row">
       <div>
         <strong>{job.name}</strong>
-        <span className="scheduler-meta">{c.statuses[job.status]} · {project?.name ?? c.project} · {c.priorities[job.priority]}{job.scheduledAt ? ` · ${showDate(job.scheduledAt, locale)}` : ""}</span>
+        <span className="scheduler-meta">{c.statuses[job.status]} · {project?.name ?? c.project} · {c.priorities[job.priority]} · {c[job.access]}{job.scheduledAt ? ` · ${showDate(job.scheduledAt, locale)}` : ""}</span>
         {dependency && <span className="scheduler-meta">{c.dependency} «{dependency.name}»</span>}
         {job.description && <p>{job.description}</p>}
       </div>
@@ -235,6 +237,12 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
           <option value="">{c.selectProject}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
         <label>{c.tool}<select value="codex" onChange={() => field("tool", "codex")}><option value="codex">Codex (App Server)</option></select></label>
+        <label>{c.access}<select value={editor.input.access} onChange={(e) => {
+          const access = e.target.value as Input["access"];
+          setEditor({ ...editor, input: { ...editor.input, access, consentWrite: false, ...(access === "workspaceWrite" ? { checkpoint: true, retries: 0 } : {}) } });
+        }}>
+          <option value="readOnly">{c.readOnly}</option><option value="workspaceWrite">{c.workspaceWrite}</option>
+        </select></label>
         <label>{c.priority}<select value={editor.input.priority} onChange={(e) => field("priority", Number(e.target.value))}>
           {c.priorities.map((text, i) => <option value={i} key={text}>{text}</option>)}
         </select></label>
@@ -246,9 +254,10 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <label>{c.timeout}<input type="number" min={1} max={60} required value={editor.input.timeoutMinutes} onChange={(e) => field("timeoutMinutes", e.target.valueAsNumber || 0)} /></label>
         <label className="scheduler-wide">{c.description}<textarea rows={2} maxLength={800} value={editor.input.description} onChange={(e) => field("description", e.target.value)} /></label>
         <label className="scheduler-wide">{c.prompt}<textarea rows={4} maxLength={5400} value={editor.input.prompt} onChange={(e) => field("prompt", e.target.value)} /></label>
-        <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.checkpoint} onChange={(e) => field("checkpoint", e.target.checked)} /> {c.checkpoint}</span></label>
+        <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.checkpoint} disabled={editor.input.access === "workspaceWrite"} onChange={(e) => field("checkpoint", e.target.checked)} /> {c.checkpoint}</span></label>
+        {editor.input.access === "workspaceWrite" && <label className="scheduler-wide"><span><input required type="checkbox" checked={editor.input.consentWrite} onChange={(e) => field("consentWrite", e.target.checked)} /> {c.consentWrite}</span></label>}
         <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.automatic} onChange={(e) => field("automatic", e.target.checked)} /> {c.automaticJob}</span></label>
-        <label>{c.retries}<input type="number" min={0} max={2} required value={editor.input.retries} onChange={(e) => field("retries", e.target.valueAsNumber || 0)} /></label>
+        <label>{c.retries}<input type="number" min={0} max={2} required disabled={editor.input.access === "workspaceWrite"} value={editor.input.retries} onChange={(e) => field("retries", e.target.valueAsNumber || 0)} /></label>
         <div className="scheduler-actions scheduler-wide">
           <Button type="submit" disabled={busy || !editor.input.prompt.trim()}>{c.save}</Button>
           <Button type="submit" value="draft" disabled={busy}>{c.draft}</Button>
@@ -278,9 +287,13 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
           <summary>{view.jobs.find(({ id }) => id === r.job)?.name ?? `#${r.job}`} · {c.statuses[r.status]} · {showDate(r.startedAt, locale)}</summary>
           {r.endedAt && <p>{c.until} {showDate(r.endedAt, locale)}</p>}
           {r.session && <p>{c.session} {r.session}</p>}
+          {r.turn && <p>{c.turn} {r.turn} · {c.events} {r.events}</p>}
+          {r.model && <p>{c.model} {r.model}</p>}
+          {r.totalTokens !== null && <p>{c.tokens} {r.totalTokens.toLocaleString(locale)}</p>}
           {r.checkpoint && <p>{c.savedCheckpoint} {r.checkpoint}</p>}
           {r.error && <p>{errorText(c, r.error)}</p>}
           {r.result && <><h3>{c.result}</h3><pre>{r.result}</pre></>}
+          {r.comparison && <ComparisonSummary comparison={r.comparison} locale={locale} />}
         </details>
       </li>)}</ul> : <p>{c.noRuns}</p>)}
     </Panel>

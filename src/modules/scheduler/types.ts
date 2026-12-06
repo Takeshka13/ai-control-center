@@ -27,9 +27,15 @@ export type Input = {
   checkpoint: boolean;
   retries: number;
   timeoutMinutes: number;
+  access: "readOnly" | "workspaceWrite";
+  consentWrite: boolean;
 };
 
-export type Job = Input & { id: number; status: JobStatus; updatedAt: number };
+export type Job = Omit<Input, "consentWrite"> & { id: number; status: JobStatus; updatedAt: number };
+export type Comparison = {
+  project: string; checkpoint: string;
+  changes: { added: number; changed: number; removed: number; files: [string, string][]; truncated: boolean } | null;
+};
 export type Run = {
   id: number;
   job: number;
@@ -40,6 +46,11 @@ export type Run = {
   session: string | null;
   result: string | null;
   error: string | null;
+  turn: string | null;
+  events: number;
+  model: string | null;
+  totalTokens: number | null;
+  comparison: Comparison | null;
 };
 export type Settings = { enabled: boolean; paused: boolean; concurrency: number };
 export type NightSettings = { enabled: boolean; from: number; until: number; maxJobs: number; maxMinutes: number; pauseSeconds: number };
@@ -47,6 +58,7 @@ export type NightReport = {
   night: number; planned: number; completed: number; errors: number; interrupted: number;
   remaining: number; durationMs: number; checkpointCount: number; models: string[];
   tokenTotal: number | null; stop: string | null;
+  comparisons: Comparison[];
 };
 export type Window = {
   usedPercent: number | null;

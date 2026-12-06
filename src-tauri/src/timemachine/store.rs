@@ -266,6 +266,7 @@ impl Timeline {
             path: root.path.clone(),
             lease: Box::new(root),
             checkpoint,
+            compare: None,
         })
     }
 

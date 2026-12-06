@@ -10,17 +10,19 @@ The worker processes due jobs by priority, ascending queue order and creation or
 
 ## Codex execution and approvals
 
-The adapter needs a native Windows x64 Codex executable installed through the standard npm location or available as an executable on an absolute PATH entry. It uses a fresh App Server over stdin/stdout with a new thread for each run. Prompts are JSON data on stdin. The adapter verifies the reported read-only sandbox, approval reviewer and OpenAI provider before issuing a turn. It never approves a server request. An approval request interrupts the managed turn and disables that task's automatic launches. Use Codex directly to handle actions that need write access or approvals.
+The adapter needs a native Windows x64 Codex executable installed through the standard npm location or available on an absolute PATH entry. Each attempt creates a new App Server process and thread. The adapter sends the prompt as JSON over stdin and tracks thread and turn IDs, completion notifications, final text and observed token counters.
 
-Timeouts are 1–60 minutes for the executor. A running checkpoint can finish before the app exits. The adapter requests `turn/interrupt` for a known active turn and cleans up its own process tree using a Windows Job Object. Existing VS Code sessions are outside the scheduler. CLI `exec` and `exec resume` are advertised by the installed CLI, and App Server exposes thread and turn operations. Scheduler does not launch through CLI `exec`, resume older turns, run write-enabled tasks or support other provider executors in this release. [Official App Server protocol](https://developers.openai.com/codex/app-server)
+Read-only is the default. Workspace Write requires explicit task authorization, a registered workspace, zero retries and a committed TimeMachine checkpoint. Manual launches ask again before writing. The adapter verifies the reported workspace policy against the selected project, rejects additional write roots or temporary-directory grants, and requires restricted network access. The task is instructed to leave Git publishing alone. When the expected policy cannot be established, the adapter stops before sending the prompt.
+
+The approval policy is independent of file access. This client cancels supported, scoped approval requests and stops the managed turn. The run history records the reason. Timeouts are 1–60 minutes. A running checkpoint can finish before the app exits. The adapter calls `turn/interrupt` for a known active turn and cleans up its own process tree using a Windows Job Object. Existing VS Code sessions and previously created Codex threads stay outside Scheduler control. [Official App Server protocol](https://developers.openai.com/codex/app-server)
 
 ## Quota
 
-The desktop shows the observed Codex quota windows, usage, timestamps and the age of the observation. The passive provider monitor supplies this information. A reading older than five minutes or past its indicated reset does not establish capacity. Stale or missing readings require a one-time desktop confirmation. The adapter also checks the active App Server account through `account/rateLimits/read` before sending a prompt. A confirmed denial blocks the turn. No token count is treated as an estimate of subscription entitlement.
+The desktop shows the observed Codex quota windows, usage, timestamps and observation age. A passive reading older than five minutes or past its indicated reset does not establish capacity. Before sending a prompt, the adapter checks the active account through `account/rateLimits/read`. Workspace Write and unattended runs require current usage windows and a confirmed positive allowance. A manual read-only request may grant one-time consent when quota is unknown. A confirmed denial blocks either mode.
 
 ## Checkpoints and storage
 
-The task editor defaults to requiring a checkpoint. The worker validates the registered project with TimeMachine and invokes its existing local checkpoint writer before starting Codex. If the check or capture fails, the executor remains idle. The run record links the task, saved checkpoint and the new Codex thread once known. TimeMachine still owns its exclusion and restoration rules.
+The worker validates the registered project and uses the existing checkpoint writer before opening Codex when a snapshot is required. Failed capture blocks execution. A successful Workspace Write run compares its checkpoint with the current project through TimeMachine. Run History and the morning report show added, modified and deleted paths, with a bounded preview and a link to the full comparison. Restore still requires explicit approval in TimeMachine.
 
 Additive scheduler schema 1 lives alongside settings in the existing SQLite database. It records jobs, statuses, scheduling options, attempts, errors and bounded final output. The schema has no credential fields. Prompts and final responses are stored as local text, so keep credentials out of prompts and task output. The app limits the queue to 250 jobs and history to ten runs per job. The history page displays the latest 80 runs. Deleting a terminal job also deletes its run history after confirmation. A task that another job depends on must be retained until the dependent job is removed or its dependency is edited.
 
@@ -28,4 +30,8 @@ The optional AI Connect frame field contains only scheduler mode and counts of q
 
 ## Background and night work
 
-The desktop tray can keep authorized work running after the window is hidden. Night Automation adds a local time window, an explicit allowlist, sequential execution, caps and a morning report. A denied or unknown quota never starts a night task. Wake from sleep and real Codex output require their own verification. [Background automation](BACKGROUND_AUTOMATION.md)
+The desktop tray can keep authorized work running after the window is hidden. Night Automation uses a local time window, an explicit allowlist, sequential execution and a morning report. A denied or unknown quota never starts a night task. [Background automation](BACKGROUND_AUTOMATION.md)
+
+## Windows validation
+
+Codex CLI 0.169.0 completed two authorized turns on a disposable project. Both test sessions recorded `gpt-6.2-sol` in Codex metadata. The read-only turn returned the expected control string and left both original files unchanged. The write turn created only `result.txt` with the exact bytes `ACC_SCHEDULER_OK`. The latter run linked its committed checkpoint to a comparison showing one added file. Separate no-inference probes confirmed read-only write denial, workspace write allowance and write denial in a sibling folder.

@@ -88,3 +88,13 @@ Architect completed implementation and verification locally.
 | Inspector | Scheduling, notification and lifecycle regression request. Three routes returned HTTP 429, 502 and 502. |
 
 Two of ten calls returned partial output. The router reported 108 input and 2,200 output tokens, including reasoning. No bridge route was exposed.
+
+## Stage 8.3 execution and release
+
+| Role | Result |
+|---|---|
+| Engineer | Turn lifecycle and cancellation. The primary and reserve returned HTTP 429; the automatic route returned HTTP 502. |
+| Integrator | Effective App Server sandbox, quota and model gates. The primary and reserve returned HTTP 429; the automatic route returned HTTP 502. |
+| Inspector | Approval and thread/turn regression tests. The primary returned HTTP 429 and the reserve HTTP 502. Automatic routing reached Llama 3.2 3B and provided a test outline. The implementation uses explicit thread and turn equality tests. |
+
+Nine requests, eight errors and one model response. The router reported 47 input and 619 output tokens. Designer was not needed for this stage. No external call received project files or account data.

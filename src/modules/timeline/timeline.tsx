@@ -161,11 +161,13 @@ function ProjectTimeline({
   locale,
   revision,
   refresh,
+  checkpoint,
 }: {
   project: Project;
   locale: Locale;
   revision: number;
   refresh: () => void;
+  checkpoint?: string;
 }) {
   const c = timelineCopy[locale];
   const [history, setHistory] = useState<Checkpoint[]>([]);
@@ -174,7 +176,7 @@ function ProjectTimeline({
   const [description, setDescription] = useState("");
   const [exclusions, setExclusions] = useState(project.exclusions);
   const [automatic, setAutomatic] = useState(project.automatic);
-  const [first, setFirst] = useState("");
+  const [first, setFirst] = useState(checkpoint ?? "");
   const [second, setSecond] = useState("");
   const [diff, setDiff] = useState<Diff>();
   const [filter, setFilter] = useState<State | "all">("all");
@@ -750,8 +752,9 @@ function ProjectTimeline({
 
 export function TimeMachinePage({ locale }: { locale: Locale }) {
   const c = timelineCopy[locale];
+  const [link] = useState(() => new URLSearchParams(window.location.hash.split("?")[1]));
   const [projects, setProjects] = useState<Project[]>([]);
-  const [id, setId] = useState("");
+  const [id, setId] = useState(link.get("project") ?? "");
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress>();
@@ -861,6 +864,7 @@ export function TimeMachinePage({ locale }: { locale: Locale }) {
           locale={locale}
           revision={revision}
           refresh={refresh}
+          checkpoint={project.id === link.get("project") ? link.get("checkpoint") ?? undefined : undefined}
         />
       )}
     </div>

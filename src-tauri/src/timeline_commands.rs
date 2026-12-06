@@ -111,13 +111,36 @@ impl Machine {
         if input.checkpoint {
             finish(app, result.as_ref().err().map(|error| error.code()));
         }
-        result.map_err(|_| {
+        let mut workspace = result.map_err(|_| {
             if input.checkpoint {
                 "checkpoint"
             } else {
                 "project"
             }
-        })
+        })?;
+        drop(slot);
+        if input.access == ai_control_center::scheduler::Access::WorkspaceWrite {
+            let checkpoint = workspace.checkpoint.clone().ok_or("checkpoint")?;
+            let project = input.project.clone();
+            let timeline = self.timeline.clone();
+            workspace.compare = Some(Box::new(move || {
+                let changes = timeline
+                    .lock()
+                    .ok()
+                    .and_then(|store| {
+                        store
+                            .as_ref()
+                            .and_then(|store| store.compare(&project, &checkpoint, None).ok())
+                    })
+                    .map(|comparison| comparison.scheduler_changes());
+                ai_control_center::scheduler::RunComparison {
+                    project,
+                    checkpoint,
+                    changes,
+                }
+            }));
+        }
+        Ok(workspace)
     }
 }
 

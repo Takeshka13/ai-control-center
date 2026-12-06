@@ -1,5 +1,8 @@
 use super::night::{self, Night, Report};
-use super::{Job, JobInput, Limits, Mode, Outcome, Quota, Result, Run, Settings, Summary, View};
+use super::{
+    Access, Job, JobInput, Limits, Mode, Outcome, Quota, Result, Run, RunComparison, Settings,
+    Summary, View,
+};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::{
     fs::{File, OpenOptions},
@@ -7,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-const JOB_COLUMNS: &str = "id,name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at";
+const JOB_COLUMNS: &str = "id,name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at,workspace_write";
 const EDITABLE: &str =
     "'draft','queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
 const PENDING: &str = "'queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
@@ -57,6 +60,19 @@ impl Store {
         if !exists {
             storage(tx.execute_batch(include_str!("schema.sql")))?;
         }
+        let access_exists: bool = storage(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('scheduler_jobs') WHERE name='workspace_write')",
+            [], |r| r.get(0),
+        ))?;
+        if !access_exists {
+            storage(tx.execute_batch("ALTER TABLE scheduler_jobs ADD COLUMN workspace_write INTEGER NOT NULL DEFAULT 0 CHECK(workspace_write IN (0,1));"))?;
+        }
+        storage(tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS scheduler_run_evidence(
+            run INTEGER PRIMARY KEY REFERENCES scheduler_runs(id) ON DELETE CASCADE,
+            turn TEXT, events INTEGER NOT NULL DEFAULT 0, comparison TEXT
+        ) STRICT;",
+        ))?;
         storage(tx.execute_batch(night::SCHEMA))?;
         storage(tx.execute("UPDATE scheduler_nights SET stop='restart' WHERE stop IS NULL AND night IN (
             SELECT nr.night FROM scheduler_night_runs nr JOIN scheduler_runs r ON r.id=nr.run WHERE r.ended_at IS NULL
@@ -81,6 +97,10 @@ impl Store {
     }
 
     pub fn save(&mut self, id: Option<i64>, input: JobInput, draft: bool, now: i64) -> Result<()> {
+        let write = input.access == Access::WorkspaceWrite;
+        if write && (!input.consent_write || !input.checkpoint || input.retries != 0) {
+            return Err("write_consent");
+        }
         if input.name.trim().is_empty()
             || input.name.len() > 160
             || input.description.len() > 2048
@@ -144,11 +164,12 @@ impl Store {
             input.timeout_minutes,
             status,
             now,
+            write,
             id
         ];
         let changed = if id.is_some() {
             storage(tx.execute(&format!(
-                "UPDATE scheduler_jobs SET name=?1,description=?2,prompt=?3,project=?4,tool=?5,priority=?6,scheduled_at=?7,queue_order=?8,dependency=?9,automatic=?10,checkpoint=?11,retries=?12,timeout_minutes=?13,status=?14,updated_at=?15,manual=0,retry_after=0,retry_count=0 WHERE id=?16 AND status IN ({EDITABLE})"
+                "UPDATE scheduler_jobs SET name=?1,description=?2,prompt=?3,project=?4,tool=?5,priority=?6,scheduled_at=?7,queue_order=?8,dependency=?9,automatic=?10,checkpoint=?11,retries=?12,timeout_minutes=?13,status=?14,updated_at=?15,workspace_write=?16,manual=0,retry_after=0,retry_count=0 WHERE id=?17 AND status IN ({EDITABLE})"
             ), values))?
         } else {
             let count: u32 =
@@ -157,8 +178,8 @@ impl Store {
                 return Err("limit");
             }
             storage(tx.execute(
-                "INSERT INTO scheduler_jobs(name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
-                &values[..15],
+                "INSERT INTO scheduler_jobs(name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at,workspace_write) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+                &values[..16],
             ))?
         };
         if changed != 1 {
@@ -195,7 +216,31 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn request(&mut self, id: i64, confirm_unknown: bool, now: i64) -> Result<()> {
+        self.request_authorized(id, confirm_unknown, false, now)
+    }
+
+    pub fn request_authorized(
+        &mut self,
+        id: i64,
+        confirm_unknown: bool,
+        confirm_write: bool,
+        now: i64,
+    ) -> Result<()> {
+        let write: bool = storage(
+            self.conn
+                .query_row(
+                    "SELECT workspace_write FROM scheduler_jobs WHERE id=?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .optional(),
+        )?
+        .ok_or("state")?;
+        if write && !confirm_write {
+            return Err("write_consent");
+        }
         self.update_one(&format!(
             "UPDATE scheduler_jobs SET retry_count=CASE WHEN status IN ('failed','interrupted') THEN retries ELSE retry_count END,manual=?2,status='queued',retry_after=0,updated_at=?3 WHERE id=?1 AND status IN ({PENDING},'failed','interrupted')"
         ), params![id, if confirm_unknown {2} else {1}, now])
@@ -414,7 +459,7 @@ impl Store {
         ), params![now,allow_auto,target,allow,is_night,night.enabled]))?;
         let candidate = storage(tx.query_row(&format!(
             "SELECT {JOB_COLUMNS},manual FROM scheduler_jobs j WHERE {eligibility} AND j.manual>=?3 AND ?4=1 ORDER BY j.priority DESC,j.queue_order,j.id LIMIT 1"
-        ), params![now,allow_auto,allow,1,is_night,night.enabled], |r| Ok((read_job(r)?, r.get::<_, u8>(16)?)))
+        ), params![now,allow_auto,allow,1,is_night,night.enabled], |r| Ok((read_job(r)?, r.get::<_, u8>(17)?)))
         .optional())?;
         let Some((job, manual)) = candidate else {
             storage(tx.commit())?;
@@ -463,6 +508,23 @@ impl Store {
         self.update_one("UPDATE scheduler_runs SET checkpoint=coalesce(?2,checkpoint),session=coalesce(?3,session) WHERE id=?1 AND ended_at IS NULL", params![id,checkpoint,session])
     }
 
+    pub fn evidence(&mut self, run: i64, turn: &str, events: u32) -> Result<()> {
+        self.update_one(
+            "INSERT INTO scheduler_run_evidence(run,turn,events) VALUES(?1,?2,?3)
+            ON CONFLICT(run) DO UPDATE SET turn=excluded.turn, events=max(events,excluded.events)",
+            params![run, turn, events],
+        )
+    }
+
+    pub fn comparison(&mut self, run: i64, comparison: &RunComparison) -> Result<()> {
+        let data = serde_json::to_string(comparison).map_err(|_| "storage")?;
+        self.update_one(
+            "INSERT INTO scheduler_run_evidence(run,comparison) VALUES(?1,?2)
+            ON CONFLICT(run) DO UPDATE SET comparison=excluded.comparison",
+            params![run, data],
+        )
+    }
+
     pub fn finish(&mut self, claim: &Claim, outcome: Outcome, now: i64) -> Result<()> {
         let tx = storage(
             self.conn
@@ -504,7 +566,7 @@ impl Store {
             "UPDATE scheduler_jobs SET
                status=CASE WHEN ?4 AND automatic=1 AND retry_count<retries THEN 'queued' ELSE ?2 END,
                automatic=CASE WHEN ?5='approval_unsupported' THEN 0 ELSE automatic END,
-               retry_after=CASE WHEN ?4 THEN ?3+60000 ELSE 0 END,
+               retry_after=CASE WHEN ?4 OR ?5='quota_unconfirmed' THEN ?3+60000 ELSE 0 END,
                retry_count=retry_count+CASE WHEN ?4 AND automatic=1 AND retry_count<retries THEN 1 ELSE 0 END,
                updated_at=?3
              WHERE id=?1 AND status='running'",
@@ -523,7 +585,8 @@ impl Store {
             "SELECT {JOB_COLUMNS} FROM scheduler_jobs ORDER BY priority DESC,queue_order,id"
         )))?;
         let jobs = storage(storage(jobs.query_map([], read_job))?.collect())?;
-        let mut runs = storage(self.conn.prepare("SELECT id,job,status,started_at,ended_at,checkpoint,session,result,error FROM scheduler_runs ORDER BY id DESC LIMIT 80"))?;
+        let mut runs = storage(self.conn.prepare("SELECT r.id,r.job,r.status,r.started_at,r.ended_at,r.checkpoint,r.session,r.result,r.error,e.turn,coalesce(e.events,0),u.model,u.total,e.comparison
+            FROM scheduler_runs r LEFT JOIN scheduler_run_evidence e ON e.run=r.id LEFT JOIN scheduler_run_usage u ON u.run=r.id ORDER BY r.id DESC LIMIT 80"))?;
         let runs = storage(
             storage(runs.query_map([], |r| {
                 Ok(Run {
@@ -536,6 +599,11 @@ impl Store {
                     session: r.get(6)?,
                     result: r.get(7)?,
                     error: r.get(8)?,
+                    turn: r.get(9)?,
+                    events: r.get(10)?,
+                    model: r.get(11)?,
+                    total_tokens: r.get(12)?,
+                    comparison: read_comparison(r, 13)?,
                 })
             }))?
             .collect(),
@@ -580,7 +648,7 @@ impl Store {
             [super::now()], |r| Ok(Report {
                 night:r.get(0)?,planned:r.get(1)?,completed:r.get(2)?,errors:r.get(3)?,interrupted:r.get(4)?,
                 duration_ms:r.get(5)?,checkpoint_count:r.get(6)?,stop:r.get(7)?,remaining:r.get(8)?,
-                models:Vec::new(),token_total:None,
+                models:Vec::new(),token_total:None,comparisons:Vec::new(),
             })
         ).optional())?;
         let Some(mut report) = report else {
@@ -596,6 +664,15 @@ impl Store {
             "SELECT sum(u.total) FROM scheduler_run_usage u JOIN scheduler_night_runs r ON r.run=u.run WHERE r.night=?1",
             [report.night], |r| r.get(0),
         ))?;
+        let mut changes = storage(self.conn.prepare("SELECT e.comparison FROM scheduler_run_evidence e
+            JOIN scheduler_night_runs r ON r.run=e.run WHERE r.night=?1 AND e.comparison IS NOT NULL ORDER BY e.run LIMIT 25"))?;
+        report.comparisons = storage(
+            storage(changes.query_map([report.night], |r| read_comparison(r, 0)))?
+                .collect::<rusqlite::Result<Vec<_>>>(),
+        )?
+        .into_iter()
+        .flatten()
+        .collect();
         if report.stop.is_none()
             && Self::night(&self.conn)?
                 .current()
@@ -657,8 +734,28 @@ fn read_job(r: &Row<'_>) -> rusqlite::Result<Job> {
             checkpoint: r.get(11)?,
             retries: r.get(12)?,
             timeout_minutes: r.get(13)?,
+            access: if r.get(16)? {
+                Access::WorkspaceWrite
+            } else {
+                Access::ReadOnly
+            },
+            consent_write: false,
         },
         status: r.get(14)?,
         updated_at: r.get(15)?,
     })
+}
+
+fn read_comparison(r: &Row<'_>, index: usize) -> rusqlite::Result<Option<RunComparison>> {
+    r.get::<_, Option<String>>(index)?
+        .map(|value| {
+            serde_json::from_str(&value).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })
+        .transpose()
 }

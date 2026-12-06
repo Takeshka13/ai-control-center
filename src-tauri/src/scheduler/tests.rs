@@ -21,6 +21,8 @@ fn input(name: &str) -> JobInput {
         checkpoint: true,
         retries: 0,
         timeout_minutes: 1,
+        access: Access::ReadOnly,
+        consent_write: false,
     }
 }
 
@@ -63,6 +65,86 @@ fn complete() -> Outcome {
         result: Some("test result".into()),
         error: None,
     }
+}
+
+#[test]
+fn workspace_write_needs_explicit_consent_checkpoint_and_no_retries() {
+    let mut store = memory();
+    let mut task = input("write");
+    task.access = Access::WorkspaceWrite;
+    assert_eq!(
+        store.save(None, task.clone(), false, 1_000),
+        Err("write_consent")
+    );
+    task.consent_write = true;
+    task.retries = 1;
+    assert_eq!(
+        store.save(None, task.clone(), false, 1_000),
+        Err("write_consent")
+    );
+    task.retries = 0;
+    task.checkpoint = false;
+    assert_eq!(
+        store.save(None, task.clone(), false, 1_000),
+        Err("write_consent")
+    );
+    task.checkpoint = true;
+    let id = enqueue(&mut store, task);
+    assert_eq!(store.request(id, false, 1_001), Err("write_consent"));
+    store.request_authorized(id, false, true, 1_001).unwrap();
+    assert!(matches!(
+        store
+            .claim(1_002, Quota::Available)
+            .unwrap()
+            .unwrap()
+            .job
+            .input
+            .access,
+        Access::WorkspaceWrite
+    ));
+}
+
+#[test]
+fn history_preserves_observed_model_turn_and_workspace_comparison() {
+    let mut store = memory();
+    let job = enqueue(&mut store, input("observed"));
+    store.request(job, true, 1_002).unwrap();
+    let claim = store.claim(1_002, Quota::Unknown).unwrap().unwrap();
+    store.evidence(claim.run, "turn-1", 3).unwrap();
+    store.evidence(claim.run, "turn-1", 1).unwrap();
+    store
+        .usage(claim.run, Some("test-model"), Some(12))
+        .unwrap();
+    store
+        .comparison(
+            claim.run,
+            &RunComparison {
+                project: "test-project".into(),
+                checkpoint: "test-checkpoint".into(),
+                changes: Some(ProjectChanges {
+                    added: 1,
+                    changed: 0,
+                    removed: 0,
+                    files: vec![("added".into(), "new.txt".into())],
+                    truncated: false,
+                }),
+            },
+        )
+        .unwrap();
+    store.finish(&claim, complete(), 1_003).unwrap();
+    let run = store
+        .view(None, Quota::Unknown, true)
+        .unwrap()
+        .runs
+        .remove(0);
+    assert_eq!(run.events, 3);
+    assert_eq!(run.turn.as_deref(), Some("turn-1"));
+    assert_eq!(run.model.as_deref(), Some("test-model"));
+    assert_eq!(run.total_tokens, Some(12));
+    assert_eq!(
+        run.comparison.unwrap().changes.unwrap().files[0].1,
+        "new.txt"
+    );
 }
 
 #[test]
@@ -464,6 +546,7 @@ async fn elapsed_night_deadline_interrupts_a_managed_attempt_without_retrying() 
                     path: PathBuf::from("fixture"),
                     lease: Box::new(()),
                     checkpoint: Some("snapshot".into()),
+                    compare: None,
                 })
             }),
             claim,
@@ -531,6 +614,7 @@ async fn managed_executor_records_checkpoint_session_and_result() {
                 path: PathBuf::from("fake"),
                 lease: Box::new(()),
                 checkpoint: Some("test-checkpoint".into()),
+                compare: None,
             })
         }),
         claim,

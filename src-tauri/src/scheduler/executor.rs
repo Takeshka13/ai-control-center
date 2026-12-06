@@ -1,4 +1,4 @@
-use super::{Adapter, Execution, JobInput, Outcome, Reporter};
+use super::{Access, Adapter, Execution, JobInput, Outcome, Reporter};
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -116,7 +116,7 @@ impl Adapter for Codex {
             let outcome = tokio::select! {
                 biased;
                 _ = stop.changed() => Outcome::error("interrupted", "stopped"),
-                result = tokio::time::timeout(timeout, session.run(path, &input.prompt, report)) => match result {
+                result = tokio::time::timeout(timeout, session.run(path, input, report)) => match result {
                     Ok(Ok(outcome)) => outcome,
                     Ok(Err(error)) => Outcome::error(error.status, error.code),
                     Err(_) => Outcome::error("interrupted", "timeout"),
@@ -212,7 +212,6 @@ impl Session {
     }
 
     async fn read(&mut self) -> std::result::Result<Value, Failure> {
-        self.line.clear();
         loop {
             let bytes = self.stdout.fill_buf().await.map_err(|_| PROTOCOL)?;
             if bytes.is_empty() {
@@ -229,7 +228,9 @@ impl Session {
                 break;
             }
         }
-        serde_json::from_slice(&self.line).map_err(|_| PROTOCOL)
+        let value = serde_json::from_slice(&self.line).map_err(|_| PROTOCOL);
+        self.line.clear();
+        value
     }
 
     async fn reply(&mut self, id: u64) -> std::result::Result<Value, Failure> {
@@ -250,19 +251,15 @@ impl Session {
     async fn run(
         &mut self,
         path: &Path,
-        prompt: &str,
+        input: &JobInput,
         report: &Reporter,
     ) -> std::result::Result<Outcome, Failure> {
         self.send(json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"ai_control_center","version":env!("CARGO_PKG_VERSION")}}})).await?;
         self.reply(1).await?;
         self.send(json!({"method":"initialized"})).await?;
-        self.send(json!({"id":2,"method":"thread/start","params":{
-            "cwd":path, "sandbox":"read-only", "approvalPolicy":"on-request", "approvalsReviewer":"user",
-            "config":{"mcp_servers":{},"apps":{},"web_search":"disabled","features":{"apps":false,"hooks":false,"multi_agent":false,"multi_agent_v2":false,"skill_mcp_dependency_install":false}}
-        }})).await?;
+        self.send(thread_request(path, input.access)).await?;
         let thread = self.reply(2).await?;
-        if thread["sandbox"]["type"] != "readOnly"
-            || thread["sandbox"]["networkAccess"] == true
+        if !sandbox_matches(&thread["sandbox"], input.access)
             || thread["approvalPolicy"] != "on-request"
             || thread["approvalsReviewer"] != "user"
             || thread["modelProvider"] != "openai"
@@ -281,25 +278,35 @@ impl Session {
             status: "failed",
             code,
         })?;
-        let model = safe_id(&thread["model"]);
+        let model = safe_model(&thread["model"]);
         self.send(json!({"id":5,"method":"account/rateLimits/read"}))
             .await?;
         match self.reply(5).await {
             Ok(limits) if live_quota_exhausted(&limits, super::now() / 1000) => {
                 return Ok(Outcome::error("waitingForQuota", "quota_rejected"));
             }
+            Ok(limits) if live_quota_available(&limits, super::now() / 1000) => {}
             Ok(_)
             | Err(Failure {
                 code: "request_rejected",
                 ..
-            }) => {}
+            }) => {
+                if !report.allow_unknown_quota {
+                    return Ok(Outcome::error("waitingForQuota", "quota_unconfirmed"));
+                }
+            }
             Err(error) => return Err(error),
         }
-        self.send(turn_request(&id, prompt)).await?;
+        self.send(turn_request(&id, &input.prompt)).await?;
         let mut result = None;
+        let mut events = 0u32;
+        let mut early_completion = None;
         loop {
             let msg = self.read().await?;
             if let Some(error) = server_request(&msg) {
+                if let Some(cancel) = cancellation_reply(&msg, &id, self.turn.as_deref()) {
+                    self.send(cancel).await?;
+                }
                 return Err(error);
             }
             if msg["id"].as_u64() == Some(3) {
@@ -309,15 +316,31 @@ impl Session {
                         code: "request_rejected",
                     });
                 }
-                self.turn = safe_id(&msg["result"]["turn"]["id"]).map(str::to_owned);
-                if self.turn.is_some() && model.is_some() {
+                let turn = bind_turn(&mut self.turn, &msg["result"]["turn"]["id"])?;
+                let _ = report.evidence(turn, events);
+                if model.is_some() {
                     let _ = report.usage(model, None);
+                }
+                if let Some((early_id, completion)) = early_completion.take() {
+                    if early_id == turn {
+                        let _ = report.evidence(turn, events.saturating_add(1));
+                        return finished(&completion, result);
+                    }
                 }
                 continue;
             }
             let params = &msg["params"];
             if params["threadId"].as_str() != Some(&id) {
                 continue;
+            }
+            let event_id = safe_id(&params["turnId"]).or_else(|| safe_id(&params["turn"]["id"]));
+            if event_id.is_some() && event_id == self.turn.as_deref() {
+                events = events.saturating_add(1);
+                if events.is_multiple_of(16) {
+                    if let Some(turn) = event_id {
+                        let _ = report.evidence(turn, events);
+                    }
+                }
             }
             match msg["method"].as_str() {
                 Some("thread/tokenUsage/updated")
@@ -335,8 +358,12 @@ impl Session {
                     }
                 }
                 Some("turn/started") => {
-                    self.turn = safe_id(&params["turn"]["id"]).map(str::to_owned);
-                    if self.turn.is_some() && model.is_some() {
+                    let turn = bind_turn(&mut self.turn, &params["turn"]["id"])?;
+                    if events == 0 {
+                        events = 1;
+                    }
+                    let _ = report.evidence(turn, events);
+                    if model.is_some() {
                         let _ = report.usage(model, None);
                     }
                 }
@@ -352,21 +379,16 @@ impl Session {
                         result = Some(text[..end].to_owned());
                     }
                 }
-                Some("turn/completed")
-                    if safe_id(&params["turn"]["id"])
-                        .is_some_and(|id| self.turn.as_deref() == Some(id)) =>
-                {
-                    let turn = &params["turn"];
-                    return Ok(match turn["status"].as_str() {
-                        Some("completed") => Outcome {
-                            status: "completed",
-                            error: None,
-                            result,
-                        },
-                        Some("failed") => Outcome::error("failed", failure_code(turn)),
-                        Some("interrupted") => Outcome::error("interrupted", "interrupted"),
-                        _ => return Err(PROTOCOL),
-                    });
+                Some("turn/completed") => {
+                    if let Some(turn) = event_id {
+                        if self.turn.as_deref() == Some(turn) {
+                            let _ = report.evidence(turn, events);
+                            return finished(&params["turn"], result);
+                        }
+                        if self.turn.is_none() {
+                            early_completion = Some((turn.to_owned(), params["turn"].clone()));
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -390,6 +412,57 @@ impl Session {
     }
 }
 
+fn bind_turn<'a>(
+    slot: &'a mut Option<String>,
+    value: &Value,
+) -> std::result::Result<&'a str, Failure> {
+    let id = safe_id(value).ok_or(PROTOCOL)?;
+    if slot.as_deref().is_some_and(|current| current != id) {
+        return Err(PROTOCOL);
+    }
+    Ok(slot.get_or_insert_with(|| id.to_owned()))
+}
+
+fn finished(turn: &Value, result: Option<String>) -> std::result::Result<Outcome, Failure> {
+    Ok(match turn["status"].as_str() {
+        Some("completed") => Outcome {
+            status: "completed",
+            error: None,
+            result,
+        },
+        Some("failed") => Outcome::error("failed", failure_code(turn)),
+        Some("interrupted") => Outcome::error("interrupted", "interrupted"),
+        _ => return Err(PROTOCOL),
+    })
+}
+
+fn thread_request(path: &Path, access: Access) -> Value {
+    let write = access == Access::WorkspaceWrite;
+    json!({"id":2,"method":"thread/start","params":{
+        "cwd":path,"sandbox":if write {"workspace-write"} else {"read-only"},
+        "approvalPolicy":"on-request","approvalsReviewer":"user",
+        "developerInstructions":"Operate in the selected workspace. Do not push commits, publish changes, or request additional privileges.",
+        "config":{"mcp_servers":{},"apps":{},"web_search":"disabled",
+            "sandbox_workspace_write":{"writable_roots":[],"network_access":false,"exclude_tmpdir_env_var":true,"exclude_slash_tmp":true},
+            "features":{"apps":false,"hooks":false,"multi_agent":false,"multi_agent_v2":false,"skill_mcp_dependency_install":false}}
+    }})
+}
+
+fn sandbox_matches(policy: &Value, access: Access) -> bool {
+    match access {
+        Access::ReadOnly => policy["type"] == "readOnly" && policy["networkAccess"] != true,
+        Access::WorkspaceWrite => {
+            policy["type"] == "workspaceWrite"
+                && policy["networkAccess"] == false
+                && policy["excludeTmpdirEnvVar"] == true
+                && policy["excludeSlashTmp"] == true
+                && policy["writableRoots"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+        }
+    }
+}
+
 fn safe_id(value: &Value) -> Option<&str> {
     value.as_str().filter(|id| {
         !id.is_empty()
@@ -397,6 +470,16 @@ fn safe_id(value: &Value) -> Option<&str> {
             && id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    })
+}
+
+fn safe_model(value: &Value) -> Option<&str> {
+    value.as_str().filter(|model| {
+        model.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && model.len() <= 80
+            && model
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
     })
 }
 
@@ -412,6 +495,20 @@ fn server_request(message: &Value) -> Option<Failure> {
         status: "requiresConfirmation",
         code: "approval_unsupported",
     })
+}
+
+fn cancellation_reply(message: &Value, thread: &str, turn: Option<&str>) -> Option<Value> {
+    if matches!(
+        message["method"].as_str(),
+        Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval")
+    ) && message["params"]["threadId"].as_str() == Some(thread)
+        && turn.is_some()
+        && message["params"]["turnId"].as_str() == turn
+    {
+        Some(json!({"id":message["id"],"result":{"decision":"cancel"}}))
+    } else {
+        None
+    }
 }
 
 fn failure_code(turn: &Value) -> &'static str {
@@ -439,6 +536,26 @@ fn live_quota_exhausted(response: &Value, epoch_seconds: i64) -> bool {
                     .as_i64()
                     .is_none_or(|at| at > epoch_seconds)
         })
+}
+
+fn live_quota_available(response: &Value, now: i64) -> bool {
+    let windows = response
+        .pointer("/rateLimitsByLimitId/codex")
+        .unwrap_or(&response["rateLimits"]);
+    response["ordinaryUsageAllowed"] == true
+        && !live_quota_exhausted(response, now)
+        && ["primary", "secondary"]
+            .into_iter()
+            .any(|key| !windows[key].is_null())
+        && ["primary", "secondary"]
+            .into_iter()
+            .filter(|key| !windows[key].is_null())
+            .all(|key| {
+                windows[key]["resetsAt"].as_i64().is_some_and(|at| at > now)
+                    && windows[key]["usedPercent"]
+                        .as_f64()
+                        .is_some_and(|used| (0.0..100.0).contains(&used))
+            })
 }
 
 #[cfg(test)]
@@ -481,5 +598,75 @@ mod tests {
         assert!(live_quota_exhausted(&limits, 15));
         assert!(!live_quota_exhausted(&limits, 20));
         assert!(!live_quota_exhausted(&json!({"rateLimits":{}}), 20));
+    }
+
+    #[test]
+    fn write_policy_requires_exact_root_and_all_secondary_write_surfaces_disabled() {
+        let valid = json!({"type":"workspaceWrite","networkAccess":false,"excludeTmpdirEnvVar":true,"excludeSlashTmp":true,"writableRoots":[]});
+        assert!(sandbox_matches(&valid, Access::WorkspaceWrite));
+        for (key, value) in [
+            ("networkAccess", json!(true)),
+            ("excludeTmpdirEnvVar", json!(false)),
+            ("excludeSlashTmp", json!(false)),
+            ("writableRoots", json!(["extra"])),
+        ] {
+            let mut denied = valid.clone();
+            denied[key] = value;
+            assert!(!sandbox_matches(&denied, Access::WorkspaceWrite));
+        }
+        assert!(!sandbox_matches(&valid, Access::ReadOnly));
+        assert!(sandbox_matches(
+            &json!({"type":"readOnly","networkAccess":false}),
+            Access::ReadOnly
+        ));
+    }
+
+    #[test]
+    fn early_turn_evidence_cannot_be_replaced_by_a_different_reply() {
+        let mut turn = None;
+        assert_eq!(bind_turn(&mut turn, &json!("turn-1")).ok(), Some("turn-1"));
+        assert!(bind_turn(&mut turn, &json!("turn-2")).is_err());
+        assert_eq!(bind_turn(&mut turn, &json!("turn-1")).ok(), Some("turn-1"));
+        assert!(finished(&json!({"status":"inProgress"}), None).is_err());
+        assert_eq!(
+            finished(&json!({"status":"interrupted"}), None)
+                .ok()
+                .map(|x| x.status),
+            Some("interrupted")
+        );
+    }
+
+    #[test]
+    fn public_model_names_allow_version_dots_without_relaxing_thread_ids() {
+        let model = json!("gpt-6.2-sol");
+        assert_eq!(safe_model(&model), Some("gpt-6.2-sol"));
+        assert!(safe_id(&model).is_none());
+        assert!(safe_model(&json!("file/path")).is_none());
+    }
+
+    #[test]
+    fn scoped_approval_is_cancelled_and_never_grants_new_permissions() {
+        let request = json!({"id":"approval","method":"item/fileChange/requestApproval","params":{"threadId":"t","turnId":"u"}});
+        assert_eq!(
+            cancellation_reply(&request, "t", Some("u")),
+            Some(json!({"id":"approval","result":{"decision":"cancel"}}))
+        );
+        assert!(cancellation_reply(&request, "different", Some("u")).is_none());
+        assert!(cancellation_reply(&request, "t", None).is_none());
+    }
+
+    #[test]
+    fn automatic_quota_check_needs_fresh_windows_and_authoritative_allowance() {
+        let response = json!({"ordinaryUsageAllowed":true,"rateLimits":{"primary":{"usedPercent":49,"resetsAt":60}}});
+        assert!(live_quota_available(&response, 50));
+        assert!(!live_quota_available(&response, 60));
+        assert!(!live_quota_available(
+            &json!({"rateLimits":{"primary":{"usedPercent":49,"resetsAt":60}}}),
+            50
+        ));
+        assert!(!live_quota_available(
+            &json!({"ordinaryUsageAllowed":true}),
+            50
+        ));
     }
 }

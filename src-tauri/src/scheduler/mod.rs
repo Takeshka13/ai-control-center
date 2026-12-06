@@ -72,6 +72,36 @@ pub struct JobInput {
     pub checkpoint: bool,
     pub retries: u8,
     pub timeout_minutes: u8,
+    #[serde(default)]
+    pub access: Access,
+    #[serde(default, skip_serializing)]
+    pub consent_write: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Access {
+    #[default]
+    ReadOnly,
+    WorkspaceWrite,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectChanges {
+    pub added: usize,
+    pub changed: usize,
+    pub removed: usize,
+    pub files: Vec<(String, String)>,
+    pub truncated: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunComparison {
+    pub project: String,
+    pub checkpoint: String,
+    pub changes: Option<ProjectChanges>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -96,6 +126,11 @@ pub struct Run {
     session: Option<String>,
     result: Option<String>,
     error: Option<String>,
+    turn: Option<String>,
+    events: u32,
+    model: Option<String>,
+    total_tokens: Option<i64>,
+    comparison: Option<RunComparison>,
 }
 
 #[derive(Serialize)]
@@ -144,6 +179,8 @@ pub enum Action {
     Run {
         id: i64,
         confirm_unknown: bool,
+        #[serde(default)]
+        confirm_write: bool,
     },
     Cancel {
         id: i64,
@@ -164,6 +201,7 @@ pub struct Workspace {
     pub path: PathBuf,
     pub checkpoint: Option<String>,
     pub lease: Box<dyn Send>,
+    pub compare: Option<Box<dyn FnOnce() -> RunComparison + Send>>,
 }
 
 #[derive(Debug)]
@@ -190,6 +228,7 @@ type Execution<'a> = Pin<Box<dyn Future<Output = Outcome> + Send + 'a>>;
 struct Reporter {
     store: Arc<Mutex<Store>>,
     run: i64,
+    allow_unknown_quota: bool,
 }
 
 impl Reporter {
@@ -199,6 +238,10 @@ impl Reporter {
 
     fn metadata(&self, checkpoint: Option<&str>, session: Option<&str>) -> Result<()> {
         db(&self.store, |db| db.metadata(self.run, checkpoint, session))
+    }
+
+    fn evidence(&self, turn: &str, events: u32) -> Result<()> {
+        db(&self.store, |db| db.evidence(self.run, turn, events))
     }
 }
 
@@ -323,11 +366,12 @@ impl Scheduler {
                 Action::Run {
                     id,
                     confirm_unknown,
+                    confirm_write,
                 } => {
                     if !available {
                         return Err("executor");
                     }
-                    db.request(id, confirm_unknown, now())
+                    db.request_authorized(id, confirm_unknown, confirm_write, now())
                 }
                 Action::Cancel { id } => db.cancel(id, now()),
                 Action::Night { mut settings, jobs } => {
@@ -511,9 +555,11 @@ async fn run_claim(
     let report = Reporter {
         store: store.clone(),
         run: claim.run,
+        allow_unknown_quota: claim.confirm_unknown && claim.job.input.access == Access::ReadOnly,
     };
     let input = claim.job.input.clone();
     let workspace = tokio::task::spawn_blocking(move || prepare(&input, job)).await;
+    let mut comparison = None;
     let execute = async {
         match workspace {
             Ok(Ok(workspace)) if !*stop.borrow() => {
@@ -530,7 +576,9 @@ async fn run_claim(
                     };
                     return Outcome::error(status, "quota_changed");
                 }
-                if claim.job.input.checkpoint && workspace.checkpoint.is_none() {
+                if (claim.job.input.checkpoint || claim.job.input.access == Access::WorkspaceWrite)
+                    && workspace.checkpoint.is_none()
+                {
                     Outcome::error("failed", "checkpoint")
                 } else if report
                     .metadata(workspace.checkpoint.as_deref(), None)
@@ -542,9 +590,15 @@ async fn run_claim(
                     if workspace.checkpoint.is_some() {
                         event(Kind::Checkpoint);
                     }
-                    adapter
+                    let result = adapter
                         .execute(&workspace.path, &claim.job.input, &report, stop)
-                        .await
+                        .await;
+                    if result.status == "completed"
+                        && claim.job.input.access == Access::WorkspaceWrite
+                    {
+                        comparison = workspace.compare;
+                    }
+                    result
                 }
             }
             _ if *stop.borrow() => Outcome::error("interrupted", "stopped"),
@@ -562,6 +616,11 @@ async fn run_claim(
     } else {
         execute.await
     };
+    if let Some(compare) = comparison {
+        if let Ok(comparison) = tokio::task::spawn_blocking(compare).await {
+            let _ = db(&store, |db| db.comparison(claim.run, &comparison));
+        }
+    }
     let kind = match (result.status, result.error) {
         ("completed", _) => Kind::Completed,
         (_, Some("timeout" | "night_deadline")) => Kind::TimedOut,
