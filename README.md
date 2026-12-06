@@ -39,7 +39,8 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Connect | Live monitoring from your smartphone | Available |
 | AI TimeMachine | Project snapshots, file comparison and recovery | Available |
 | AI Themes | 14 appearance options | Available |
-| AI Scheduler | Automated task queue and scheduling | In development |
+| AI Scheduler | Managed Codex execution, queue, calendar and night automation | v0.2.0 RC |
+| Background automation | System tray, startup, notifications and morning reports | v0.2.0 RC |
 | AI Passport | Shared context and portable AI memory | Planned |
 | AI Doctor | AI tool diagnostics and troubleshooting | Planned |
 | AI Guild | Visual AI agent workspace | Planned |
@@ -48,6 +49,24 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Extensions | Community-powered extension system | Planned |
 
 ## Screenshots
+
+### New in v0.2.0 — Scheduler & background automation
+
+[![AI Scheduler](docs/media/01-scheduler.png)](docs/media/01-scheduler.png)
+
+| Real Codex execution history | Notification Center |
+|:---:|:---:|
+| [![Completed Codex runs](docs/media/02-run-history.png)](docs/media/02-run-history.png) | [![Notifications](docs/media/03-notifications.png)](docs/media/03-notifications.png) |
+| Verified Read-only and Workspace Write runs | Local event history and notification controls |
+
+| Morning report (QA example) | Windows system tray |
+|:---:|:---:|
+| [![Morning report with test data](docs/media/04-morning-report-qa.png)](docs/media/04-morning-report-qa.png) | [<img src="docs/media/05-system-tray.png" alt="System tray menu" width="222">](docs/media/05-system-tray.png) |
+| Test report with a synthetic date | Background access and queue controls |
+
+*Screenshots from v0.2.0 development and acceptance testing. The morning report uses QA data; session identifiers have been hidden.*
+
+### Core workspace — v0.1.0
 
 ### Dashboard — live system monitoring
 
@@ -129,6 +148,31 @@ Automatic activity-based checkpoints are not guaranteed to precede the first fil
 
 [Protection scope and recovery](docs/AI_TIMEMACHINE.md)
 
+## AI Scheduler — new in v0.2.0
+
+Schedule and run authorized Codex tasks without keeping the main window visible.
+
+- Persistent task queue, drafts, priorities, dependencies, calendar and run history.
+- Separate managed Codex sessions in Read-only or explicitly authorized Workspace Write mode.
+- Mandatory TimeMachine checkpoint before writing; post-run file comparison and manual recovery.
+- Observed quota checks, bounded retries, cancellation and timeouts.
+- Opt-in night automation with an approved task list, execution limits and Markdown morning reports.
+
+Codex CLI 0.169.0 successfully completed live read-only and workspace-write tests on a disposable project. Requests for additional permissions stop the managed run; interactive privilege escalation is not supported. Automated work waits when available quota cannot be confirmed. Codex requires its own compatible installation and account access.
+
+[Scheduler documentation](docs/AI_SCHEDULER.md)
+
+## Background automation & notifications
+
+- Windows system tray, single-instance window restoration and optional launch at sign-in.
+- Opt-in background operation and local notification history with filters.
+- Windows notification delivery preferences, quiet hours and Do Not Disturb.
+- Read-only event summaries for paired phones via AI Connect.
+
+The PC must remain awake and the application must be running for scheduled work. Automatic execution and startup are opt-in. The mobile connection cannot approve or execute tasks.
+
+[Background automation](docs/BACKGROUND_AUTOMATION.md) · [Notifications](docs/NOTIFICATIONS.md)
+
 ## Make it yours
 
 Choose from 14 appearance options:
@@ -154,6 +198,8 @@ Includes English and Russian localization, collapsible navigation and persistent
 
 Designed to stay lightweight while monitoring your AI workflow.
 
+A 15 min 35 s tray test of the preceding v0.2.0 development build averaged 0.196% host CPU and 130 MB private resident memory (159.34 MB peak), including WebView2. This was not a long-duration test of the final candidate. The historical v0.1.0 measurements are below.
+
 <div align="center">
 
 | Background CPU | Private resident RAM | NSIS installer |
@@ -172,9 +218,11 @@ Actual performance depends on your hardware and workload. Long-duration memory t
 
 ### Windows 10 / 11 x64
 
-Download the first preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
+Download the available Windows preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
 
-[Release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
+[v0.2.0 release candidate notes](docs/RELEASE_v0.2.0.md) · [v0.1.0 release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
+
+The main branch contains the v0.2.0 candidate. Check Releases for published installers; source availability does not imply a binary release has been published.
 
 | Package | Description |
 |---|---|
@@ -211,7 +259,8 @@ Release executables are currently unsigned. Full installation and removal testin
 - [x] Theme collection
 - [x] AI TimeMachine
 - [x] First release candidate
-- [ ] AI Scheduler
+- [x] AI Scheduler (v0.2.0 candidate)
+- [x] Background automation and notifications (v0.2.0 candidate)
 - [ ] AI Passport
 - [ ] AI Doctor
 - [ ] AI Guild
@@ -273,7 +322,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri info
 ```
 
-The v0.1.0 release candidate passed 63 automated tests.
+The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate passed 97 local automated tests. Both the develop push and pull-request Windows CI checks passed for the v0.2.0 source commit.
 
 ## Documentation
 
@@ -284,6 +333,9 @@ The v0.1.0 release candidate passed 63 automated tests.
 | Provider adapters | [PROVIDER_ADAPTERS.md](docs/PROVIDER_ADAPTERS.md) |
 | AI Connect | [AI_CONNECT.md](docs/AI_CONNECT.md) |
 | AI TimeMachine | [AI_TIMEMACHINE.md](docs/AI_TIMEMACHINE.md) |
+| AI Scheduler | [AI_SCHEDULER.md](docs/AI_SCHEDULER.md) |
+| Background automation | [BACKGROUND_AUTOMATION.md](docs/BACKGROUND_AUTOMATION.md) |
+| Notifications | [NOTIFICATIONS.md](docs/NOTIFICATIONS.md) |
 | Roadmap | [ROADMAP.md](docs/ROADMAP.md) |
 | AI development team | [AI_TEAM.md](docs/AI_TEAM.md) |
 | Agent instructions | [AGENTS.md](AGENTS.md) |
