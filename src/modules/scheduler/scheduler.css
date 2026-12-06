@@ -1,0 +1,71 @@
+@layer components {
+  .scheduler-layout, .scheduler-panel, .scheduler-form {
+    display: grid;
+    gap: var(--ds-gap);
+    min-width: 0;
+  }
+  .scheduler-panel {
+    padding: 1rem;
+  }
+  .scheduler-panel h2, .scheduler-panel h3 {
+    font-weight: 650;
+  }
+  .scheduler-panel h2 a, .scheduler-panel p a {
+    text-decoration: underline;
+    text-underline-offset: .2em;
+  }
+  .scheduler-actions, .scheduler-tallies {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ds-gap);
+  }
+  .scheduler-tallies { column-gap: 1.5rem; }
+  .scheduler-tallies dt, .scheduler-meta { color: var(--ds-muted); }
+  .scheduler-tallies dd { font-variant-numeric: tabular-nums; font-weight: 650; }
+  .scheduler-actions button { min-height: 2rem; padding: .3rem .6rem; }
+  .scheduler-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+  .scheduler-form label { display: grid; align-content: start; gap: .25rem; min-width: 0; }
+  .scheduler-wide { grid-column: 1 / -1; }
+  .scheduler-panel :is(input:not([type="checkbox"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    background: var(--ds-background);
+    border: 1px solid var(--ds-border);
+    border-radius: .35rem;
+    padding: .35rem .5rem;
+    color: var(--ds-text);
+  }
+  .scheduler-panel textarea:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+  .scheduler-panel :is(input, select) { color-scheme: inherit; }
+  .scheduler-panel input[type="checkbox"] { accent-color: var(--ds-accent); }
+  .scheduler-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+    border-top: 1px solid var(--ds-border);
+    padding: .65rem 0;
+    overflow-wrap: anywhere;
+  }
+  .scheduler-meta { display: block; }
+  .scheduler-row details { min-width: 0; }
+  .scheduler-row summary { cursor: pointer; }
+  .scheduler-row pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .scheduler-error { color: var(--ds-danger); }
+  .notice-trigger { position: relative; }
+  .notice-trigger > button { padding: .3rem .5rem; }
+  .notice-center {
+    position: fixed;
+    z-index: 5;
+    inset: 3rem 1rem auto auto;
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 4rem);
+    overflow: auto;
+    background: var(--ds-elevated);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius);
+    box-shadow: 0 .4rem 1rem var(--ds-background);
+  }
+}

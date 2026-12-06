@@ -1,11 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background;
 mod settings;
 mod state;
 mod timeline_commands;
 
 use ai_control_center::connect::{self, Connect, ConnectStatus, Network, Pairing};
+use ai_control_center::notices::Kind;
 use ai_control_center::providers::{ProviderCache, ProviderScan, ProviderSnapshot, PROVIDER_EVENT};
+use ai_control_center::scheduler::{self, Scheduler};
 use ai_control_center::telemetry::{Monitor, Sample, TELEMETRY_EVENT};
 use settings::{Change, Locale, SettingsStore};
 use state::{AppState, Snapshot, SNAPSHOT_EVENT};
@@ -30,6 +33,7 @@ async fn set_setting(app: AppHandle, change: Change) -> Result<Snapshot, &'stati
 
 async fn save_setting(app: AppHandle, change: Change) -> Result<Snapshot, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
+        let locale_changed = matches!(change, Change::Locale(_));
         let (snapshot, changed) = app.state::<AppState>().update(change, |seconds| {
             app.state::<Monitor>()
                 .set_interval(Duration::from_secs(u64::from(seconds)));
@@ -38,6 +42,10 @@ async fn save_setting(app: AppHandle, change: Change) -> Result<Snapshot, &'stat
         if changed {
             if let Err(error) = app.emit_to("main", SNAPSHOT_EVENT, snapshot) {
                 eprintln!("Failed to deliver {SNAPSHOT_EVENT}: {error}");
+            }
+            if locale_changed {
+                let refresh = app.clone();
+                let _ = app.run_on_main_thread(move || background::refresh_tray(&refresh));
             }
         }
         Ok(snapshot)
@@ -120,10 +128,42 @@ async fn decide_pairing(
 
 #[tauri::command]
 async fn revoke_connect(
+    app: AppHandle,
     connect: State<'_, Connect>,
     id: Option<String>,
 ) -> Result<(), &'static str> {
-    connect.revoke(id).await
+    connect.revoke(id).await?;
+    let background = app.state::<Arc<background::Background>>();
+    background.record(
+        Kind::DeviceRevoked,
+        format!("revoke:{}", scheduler::now()),
+        None,
+    );
+    Ok(())
+}
+
+#[tauri::command]
+async fn ai_scheduler(
+    app: AppHandle,
+    action: scheduler::Action,
+) -> scheduler::Result<scheduler::View> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Scheduler>().command(action))
+        .await
+        .map_err(|_| "internal")?
+}
+
+#[tauri::command]
+async fn scheduler_summary(app: AppHandle) -> scheduler::Result<scheduler::Summary> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Scheduler>().summary())
+        .await
+        .map_err(|_| "internal")
+}
+
+#[tauri::command]
+async fn scheduler_next(app: AppHandle) -> scheduler::Result<Option<scheduler::NextTask>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Scheduler>().next_task())
+        .await
+        .map_err(|_| "storage")?
 }
 
 fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::Error>> {
@@ -138,14 +178,27 @@ fn main() {
         startup_failure(&"Microsoft Edge WebView2 Runtime is unavailable");
     }
 
+    let context = tauri::generate_context!();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            background::show(app, None)
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(context.config().identifier.clone())
+                .arg(background::AUTOSTART)
+                .build(),
+        )
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(background::window_event)
         .setup(|app| {
             let handle = app.handle().clone();
             let store = open_settings(&handle)
                 .inspect_err(|error| eprintln!("Could not open settings: {error}"))
                 .ok();
             let state = AppState::new(store);
-            let interval = state.snapshot()?.settings.interval_seconds;
+            let settings = state.snapshot()?;
+            let interval = settings.settings.interval_seconds;
             let connect_path = handle
                 .path()
                 .app_local_data_dir()
@@ -163,7 +216,49 @@ fn main() {
             );
             let machine_feed = machine.clone();
             let cache = ProviderCache::default();
+            let scheduler_machine = machine.clone();
+            let scheduler_app = handle.clone();
+            let scheduler_feed = connect.clone();
+            let scheduler_events = handle.clone();
+            let scheduler_directory = settings
+                .settings_writable
+                .then(|| handle.path().app_local_data_dir().ok())
+                .flatten();
+            let background = Arc::new(background::Background::new(
+                handle.clone(),
+                scheduler_directory.as_deref(),
+                connect.clone(),
+            ));
+            let login = std::env::args_os().any(|arg| arg == background::AUTOSTART);
+            let preferences = background.preferences();
+            let listener = Arc::downgrade(&background);
+            let notifier: Arc<ai_control_center::notices::Sink> =
+                Arc::new(move |kind, key, job| {
+                    if let Some(background) = listener.upgrade() {
+                        background.record(kind, key, job);
+                    }
+                });
+            connect.set_notifier(notifier.clone());
+            let provider_notifier = notifier.clone();
+            let started_at = connect::now_ms();
+            let scheduler = Scheduler::start(
+                scheduler_directory.as_deref(),
+                cache.clone(),
+                Arc::new(move |input, job| {
+                    scheduler_machine.scheduler_workspace(&scheduler_app, input, job)
+                }),
+                Arc::new(move |summary| {
+                    scheduler_feed.publish_scheduler(summary);
+                    let _ = scheduler_events.emit_to("main", scheduler::EVENT, summary);
+                    let refresh = scheduler_events.clone();
+                    let _ = scheduler_events
+                        .run_on_main_thread(move || background::refresh_tray(&refresh));
+                }),
+                notifier,
+                !login || preferences.resume_background,
+            );
             let mut providers = ProviderScan::new(cache.clone());
+            let mut notified_events = std::collections::VecDeque::with_capacity(64);
             let monitor = Monitor::start(
                 Duration::from_secs(u64::from(interval)),
                 move |sample, manual| {
@@ -179,6 +274,25 @@ fn main() {
                         provider_update.as_deref(),
                     );
                     if let Some(snapshot) = provider_update {
+                        for event in snapshot
+                            .mobile_events()
+                            .into_iter()
+                            .filter(|event| event.at >= started_at)
+                        {
+                            if notified_events.contains(&event.key) {
+                                continue;
+                            }
+                            let kind = match event.kind {
+                                "task_finished" => Kind::AgentFinished,
+                                "task_error" => Kind::AgentFailed,
+                                _ => continue,
+                            };
+                            if notified_events.len() == 64 {
+                                notified_events.pop_front();
+                            }
+                            notified_events.push_back(event.key.clone());
+                            provider_notifier(kind, event.key, None);
+                        }
                         machine_feed.observe(snapshot.checkpoint_activity());
                         if let Err(error) = handle.emit_to("main", PROVIDER_EVENT, snapshot) {
                             eprintln!("Failed to deliver {PROVIDER_EVENT}: {error}");
@@ -191,6 +305,15 @@ fn main() {
             app.manage(monitor);
             app.manage(connect);
             app.manage(machine);
+            app.manage(scheduler);
+            app.manage(background.clone());
+            let tray = background.install_tray();
+            if tray.is_err() {
+                background.record(Kind::SystemError, format!("tray:{started_at}"), None);
+            }
+            if !(login && preferences.start_hidden && tray.is_ok()) {
+                background::show(&app.handle().clone(), None);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -207,17 +330,23 @@ fn main() {
             create_pairing,
             decide_pairing,
             revoke_connect,
+            ai_scheduler,
+            scheduler_summary,
+            scheduler_next,
+            background::background,
             time_machine,
             timeline_pick_folder
         ])
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match app {
         Ok(app) => app,
         Err(error) => startup_failure(&error),
     };
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
+            tauri::async_runtime::block_on(app.state::<Scheduler>().stop());
             app.state::<Monitor>().stop();
+            app.state::<Machine>().stop();
             let connect = app.state::<Connect>();
             tauri::async_runtime::block_on(connect.stop());
         }

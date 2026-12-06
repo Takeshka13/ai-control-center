@@ -31,7 +31,9 @@ struct Frame<'a> {
     interval_seconds: u32,
     system: &'a Option<MobileSample>,
     providers: &'a Option<MobileProviders>,
+    scheduler: crate::scheduler::Summary,
     events: &'a VecDeque<MobileEvent>,
+    notices: &'a VecDeque<crate::notices::MobileNotice>,
 }
 
 pub struct Feed {
@@ -41,8 +43,10 @@ pub struct Feed {
     started_at: u64,
     system: Option<MobileSample>,
     providers: Option<MobileProviders>,
+    scheduler: crate::scheduler::Summary,
     states: HashMap<ToolId, (Status, Status)>,
     events: VecDeque<MobileEvent>,
+    notices: VecDeque<crate::notices::MobileNotice>,
     seen: VecDeque<String>,
 }
 
@@ -55,9 +59,22 @@ impl Feed {
             next_event: 1,
             system: None,
             providers: None,
+            scheduler: crate::scheduler::Summary::default(),
             states: HashMap::new(),
             events: VecDeque::new(),
+            notices: VecDeque::new(),
             seen: VecDeque::new(),
+        }
+    }
+
+    pub fn scheduler(&mut self, summary: crate::scheduler::Summary) {
+        self.scheduler = summary;
+    }
+
+    pub fn notice(&mut self, event: crate::notices::MobileNotice) {
+        self.notices.push_back(event);
+        if self.notices.len() > 16 {
+            self.notices.pop_front();
         }
     }
 
@@ -105,7 +122,9 @@ impl Feed {
             interval_seconds: interval,
             system: &self.system,
             providers: &self.providers,
+            scheduler: self.scheduler,
             events: &self.events,
+            notices: &self.notices,
         };
         if let Ok(data) = serde_json::to_string(&frame) {
             if data.len() <= MAX_FRAME {

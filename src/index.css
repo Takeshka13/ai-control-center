@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./themes/palettes.css";
+@import "./modules/scheduler/scheduler.css";
 
 @theme inline {
   --color-background: var(--ds-background);
@@ -456,7 +457,6 @@
   }
 
   .settings-page {
-    max-width: 49rem;
     margin-top: 1rem;
   }
   .settings-panel {
@@ -803,7 +803,7 @@
   }
   @container (min-width: 800px) {
     .provider-card[data-tool="codex-vscode"] {
-      grid-row: span 2;
+      grid-column: 1 / -1;
     }
   }
   @container (min-width: 920px) {

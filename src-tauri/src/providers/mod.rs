@@ -112,6 +112,71 @@ pub struct Limits {
     observed_at: u64,
 }
 
+impl Limits {
+    pub(crate) fn scheduler_reset(&self, now: u64) -> Option<u64> {
+        if self.scheduler_state(now) != crate::scheduler::Quota::Exhausted {
+            return None;
+        }
+        [self.primary.as_ref(), self.secondary.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|window| window.used_percent.is_some_and(|used| used >= 100.0))
+            .filter_map(|window| window.resets_at)
+            .filter(|at| *at > now && *at - now <= 900_000)
+            .min()
+    }
+
+    pub(crate) fn observed_at(&self) -> u64 {
+        self.observed_at
+    }
+
+    pub(crate) fn scheduler_state(&self, now: u64) -> crate::scheduler::Quota {
+        use crate::scheduler::Quota;
+        if self.observed_at > now || now - self.observed_at > 300_000 {
+            return Quota::Unknown;
+        }
+        let mut available = false;
+        let mut unknown = false;
+        for window in [self.primary.as_ref(), self.secondary.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            match (window.used_percent, window.resets_at) {
+                (_, Some(at)) if at <= now => unknown = true,
+                (Some(used), _) if (100.0..).contains(&used) => return Quota::Exhausted,
+                (Some(used), _) if (0.0..100.0).contains(&used) => available = true,
+                _ => unknown = true,
+            }
+        }
+        if available && !unknown {
+            Quota::Available
+        } else {
+            Quota::Unknown
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn scheduler_quota_checks_freshness_and_never_treats_reset_as_capacity() {
+    use crate::scheduler::Quota;
+    let mut limits = Limits {
+        observed_at: 400_000,
+        primary: Some(QuotaWindow {
+            used_percent: Some(100.0),
+            resets_at: Some(420_000),
+            ..QuotaWindow::default()
+        }),
+        ..Limits::default()
+    };
+    assert!(limits.scheduler_state(410_000) == Quota::Exhausted);
+    assert!(limits.scheduler_state(420_000) == Quota::Unknown);
+    limits.primary.as_mut().unwrap().used_percent = Some(30.0);
+    assert!(limits.scheduler_state(410_000) == Quota::Available);
+    limits.primary.as_mut().unwrap().resets_at = Some(1_200_000);
+    assert!(limits.scheduler_state(701_000) == Quota::Unknown);
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -252,7 +317,7 @@ struct MobileAgent {
     children: Vec<MobileAgent>,
 }
 
-pub(crate) struct MobileEventEvidence {
+pub struct MobileEventEvidence {
     pub key: String,
     pub at: u64,
     pub kind: &'static str,
@@ -364,6 +429,16 @@ const ADAPTERS: &[&dyn Adapter] = &[
 ];
 
 impl ProviderSnapshot {
+    pub(crate) fn scheduler_limits(&self) -> Option<Limits> {
+        self.tools
+            .iter()
+            .filter(|tool| matches!(tool.id, ToolId::CodexCli | ToolId::CodexVscode))
+            .flat_map(|tool| tool.sessions.iter().flatten())
+            .filter_map(|session| session.limits.as_ref())
+            .filter(|limit| limit.limit_id.as_deref().is_none_or(|id| id == "codex"))
+            .max_by_key(|limit| limit.observed_at)
+            .cloned()
+    }
     pub fn checkpoint_activity(&self) -> impl Iterator<Item = crate::timemachine::Activity> + '_ {
         self.tools
             .iter()
@@ -448,7 +523,7 @@ impl ProviderSnapshot {
             .map(|tool| (tool.id, tool.process_status, tool.task_status))
     }
 
-    pub(crate) fn mobile_events(&self) -> Vec<MobileEventEvidence> {
+    pub fn mobile_events(&self) -> Vec<MobileEventEvidence> {
         let mut result = Vec::new();
         for tool in &self.tools {
             for session in tool.sessions.iter().flatten() {

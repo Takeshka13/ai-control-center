@@ -11,7 +11,7 @@ pub struct Snapshot {
     revision: u32,
     #[serde(flatten)]
     pub settings: Settings,
-    settings_writable: bool,
+    pub settings_writable: bool,
 }
 
 struct Inner {

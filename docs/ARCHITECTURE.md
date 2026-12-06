@@ -2,7 +2,7 @@
 
 ## Desktop application
 
-React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI TimeMachine, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
+React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI TimeMachine, AI Scheduler, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
 
 The theme collection in `src/themes` shares semantic CSS tokens across desktop and AI Connect. Original is the original dark setting. Light and system-following settings remain available. Tailwind utilities, controls, navigation, previews and charts consume the shared tokens. The mobile browser saves its choice independently in local storage. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
@@ -10,7 +10,7 @@ The theme collection in `src/themes` shares semantic CSS tokens across desktop a
 
 Bundled SQLite stores a single settings row at `<Tauri app_local_data_dir>/settings.sqlite3`. On Windows, this resolves to `%LOCALAPPDATA%\dev.aicontrolcenter.desktop\settings.sqlite3`. Schema 2 extends the list of allowed theme IDs and preserves all version-1 preferences in one transaction. Defaults are English, dark theme and a two-second refresh interval. Supported intervals are 1, 2, 5, 10 and 30 seconds. Settings commands serialize writes, commit before publishing changed state and work off the UI thread.
 
-An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice on Settings. A failed write preserves the last committed settings. SQLite stores only the three preferences. Secret storage and telemetry history have separate scopes.
+An unreadable, corrupt or newer-schema database leaves settings read-only at their defaults and shows a notice on Settings. A failed write preserves the last committed settings. The preferences row stores only language, theme and interval. The scheduler uses separate tables in this database.
 
 ## Application state events
 
@@ -49,3 +49,9 @@ The local server binds one selected IPv4 address and embeds a separate Vite bund
 ## AI TimeMachine
 
 The desktop registers local Windows folders and stores checkpoint metadata in a separate SQLite database and file bytes in a SHA-256 object store under the Tauri application data directory. A single writer serializes checkpoint and restore work. The monitor can publish recent local Codex activity to a bounded queue. Project paths used for matching stay inside Rust. [Protection scope and recovery](AI_TIMEMACHINE.md)
+
+## AI Scheduler
+
+One worker owns scheduling and coordinates transactions and bounded managed executions. The store uses a process-lifetime lock and a unique partial index for open runs. A startup recovery transaction marks running work as interrupted. The executor boundary receives a registered project lease. Checkpoints and post-write comparisons use the existing TimeMachine writer and comparison API. The Codex adapter checks the effective sandbox and active quota before sending a turn and binds streamed evidence to its own thread and turn. Dashboard and AI Connect receive the same counts-only summary. [Scheduler design and operation](AI_SCHEDULER.md)
+
+The same worker evaluates night eligibility under the queue transaction. Explicit task approval, attempt counters, time budget and terminal reasons persist independently of normal window state. Windows desktop integration uses Tauri's tray, single-instance, autostart and notification interfaces. Notification history and preferences use additive SQLite tables with bounded retention. Backend events publish generic notice codes and the LAN feed carries a separate allowlisted projection. [Background automation](BACKGROUND_AUTOMATION.md) · [Notifications](NOTIFICATIONS.md)

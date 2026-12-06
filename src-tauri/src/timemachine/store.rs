@@ -241,6 +241,35 @@ impl Timeline {
         self.snapshot(&project, name.trim(), description, "manual", None, progress)
     }
 
+    pub fn scheduler_workspace(
+        &mut self,
+        project: &str,
+        job: i64,
+        checkpoint: bool,
+        progress: &impl Fn(Progress<'_>),
+    ) -> Result<crate::scheduler::Workspace> {
+        let project = self.project(project)?;
+        let root = Self::root(&project)?;
+        let checkpoint = checkpoint
+            .then(|| {
+                self.snapshot(
+                    &project,
+                    &format!("Scheduler #{}", job),
+                    "",
+                    "scheduler",
+                    None,
+                    progress,
+                )
+            })
+            .transpose()?;
+        Ok(crate::scheduler::Workspace {
+            path: root.path.clone(),
+            lease: Box::new(root),
+            checkpoint,
+            compare: None,
+        })
+    }
+
     pub fn observe(&mut self, event: Activity, progress: &impl Fn(Progress<'_>)) -> Result<bool> {
         let Ok(path) = event.cwd.canonicalize() else {
             return Ok(false);

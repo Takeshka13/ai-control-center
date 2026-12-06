@@ -64,3 +64,37 @@ Architect performed the measurements, usability checks and security verification
 ## Stage 7.1 device revocation review
 
 Inspector's primary `gpt-oss-120b` and fallback `qwen3.8-27b` routes returned HTTP 429. Automatic routing through `freellmapi` returned HTTP 502. The router reported no token counts or review output. Architect implemented and tested the revocation changes directly.
+
+## Stage 8 scheduler
+
+Each role made three requests through `freellmapi`. No bridge was exposed. The primary OVH routes reported cooldowns of approximately two hours. Seven requests returned HTTP 429 and five returned HTTP 502. No model output or token count was reported.
+
+| Role | Requested implementation | Routes |
+|---|---|---|
+| Engineer | Transactional SQLite claims, dependencies and recovery tests | `qwen3.8-27b` 429, `qwen3.6-27b` 429, automatic 502 |
+| Designer | Accessible queue, calendar and task editor | `gpt-oss-20b` 429, `mistral-small-3.2-24b` 429, automatic 502 |
+| Integrator | App Server and quota mapping with confirmation boundaries | `qwen3.8-27b` 429, `qwen3.5-397b` 429, automatic 502 |
+| Inspector | Concurrency, checkpoint and executor regression tests | `gpt-oss-120b` 429, `qwen2.5-coder-3b-instruct` 502, automatic 502 |
+
+Architect completed implementation and verification locally.
+
+## Stage 8.2 background automation
+
+| Role | Result |
+|---|---|
+| Engineer | Tray and lifecycle implementation request. Three routes returned HTTP 502, 429 and 502. |
+| Designer | Notification UX request. Two routes returned HTTP 429. Automatic routing reached Qwen3.5-397B-A17B and returned a partial draft. The implementation uses native controls, named filters and explicit focus restoration. |
+| Integrator | Registry verification and mobile schema request. Qwen3.8-27B reached its output limit before completing its code. The implemented startup path uses the official Tauri plugin and registry registration is verified independently. |
+| Inspector | Scheduling, notification and lifecycle regression request. Three routes returned HTTP 429, 502 and 502. |
+
+Two of ten calls returned partial output. The router reported 108 input and 2,200 output tokens, including reasoning. No bridge route was exposed.
+
+## Stage 8.3 execution and release
+
+| Role | Result |
+|---|---|
+| Engineer | Turn lifecycle and cancellation. The primary and reserve returned HTTP 429; the automatic route returned HTTP 502. |
+| Integrator | Effective App Server sandbox, quota and model gates. The primary and reserve returned HTTP 429; the automatic route returned HTTP 502. |
+| Inspector | Approval and thread/turn regression tests. The primary returned HTTP 429 and the reserve HTTP 502. Automatic routing reached Llama 3.2 3B and provided a test outline. The implementation uses explicit thread and turn equality tests. |
+
+Nine requests, eight errors and one model response. The router reported 47 input and 619 output tokens. Designer was not needed for this stage. No external call received project files or account data.

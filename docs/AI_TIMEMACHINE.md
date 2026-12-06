@@ -2,13 +2,13 @@
 
 Use **Add folder** to register a local Windows project. Review the protection scope and save additional exclusions before creating a checkpoint. Git is optional. TimeMachine reads the current Git commit when available and captures the actual in-scope files, including uncommitted changes and untracked files.
 
-Select a checkpoint and compare it with another checkpoint or the live project. The file list separates additions, changes, deletions and unchanged files. Text diffs support UTF-8 files up to 128 KiB and 400 lines per side. Binary and larger files show sizes and hashes.
+Select a checkpoint and compare it with another checkpoint or the live project. The file list separates additions, changes, deletions and unchanged files. Text diffs support UTF-8 files up to 131.07 KB and 400 lines per side. Binary and larger files show sizes and hashes.
 
 To restore, select a checkpoint and preview the whole project or selected files from a live comparison. The preview lists every create, replace and delete. New files are preserved by default. Including them as deletions requires a separate confirmation. TimeMachine verifies the target and creates a protective checkpoint before applying changes.
 
 ## Storage and scope
 
-The per-user `time-machine` directory under the Tauri local data directory contains the versioned SQLite database and the SHA-256 object store. The writer flushes each new object before committing its metadata. Failed captures roll back metadata and release unreferenced objects. Opening the store cleans abandoned staging data in the object depot. Deleting a checkpoint preserves objects referenced by other checkpoints. The object cap is 2 GiB with a 64 MiB free-space reserve. Metadata and directory traversal have separate bounds.
+The per-user `time-machine` directory under the Tauri local data directory contains the versioned SQLite database and the SHA-256 object store. The writer flushes each new object before committing its metadata. Failed captures roll back metadata and release unreferenced objects. Opening the store cleans abandoned staging data in the object depot. Deleting a checkpoint preserves objects referenced by other checkpoints. The object cap is approximately 2.15 GB with a 67.11 MB free-space reserve. Metadata and directory traversal have separate bounds.
 
 The first release accepts local fixed Windows volumes. It rejects drive roots, user and system locations that are too broad, overlapping projects and the store itself. It skips reparse points and rejects ambiguous or unsafe paths, alternate streams, device names and multi-link files. Built-in exclusions apply even if an ignore rule tries to include them. Nested `.gitignore` files and additional project patterns are supported. Secret exclusion is based on names and paths, so review the scope before using it on a repository with sensitive material. Checkpoints use local filesystem permissions and contain plaintext copies of in-scope file contents.
 

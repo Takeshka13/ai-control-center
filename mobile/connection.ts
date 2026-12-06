@@ -1,3 +1,4 @@
+import type { NoticeKind } from "../src/lib/notice-labels.ts";
 import type { Metric } from "../src/state/telemetry";
 
 export function readPairingCode(fragment: string) {
@@ -65,7 +66,15 @@ export type Frame = {
     >;
   } | null;
   providers: { schemaVersion: 1; updatedAt: number; tools: Tool[] } | null;
+  scheduler?: {
+    status: "unavailable" | "manual" | "automatic" | "night" | "paused";
+    queued: number;
+    running: number;
+    completed: number;
+    failed: number;
+  };
   events: { id: number; at: number; tool: string; kind: string }[];
+  notices?: { id: number; at: number; kind: NoticeKind }[];
 };
 
 export function parseFrame(value: unknown): Frame | null {
@@ -94,6 +103,16 @@ export function parseFrame(value: unknown): Frame | null {
       !Array.isArray(frame.providers.tools))
   )
     return null;
+  if (frame.scheduler !== undefined && (
+    !frame.scheduler ||
+    !["unavailable", "manual", "automatic", "night", "paused"].includes(frame.scheduler.status) ||
+    [frame.scheduler.queued, frame.scheduler.running, frame.scheduler.completed, frame.scheduler.failed]
+      .some((value) => !Number.isSafeInteger(value) || value < 0)
+  )) return null;
+  if (frame.notices !== undefined && (!Array.isArray(frame.notices) || frame.notices.length > 16 ||
+    frame.notices.some((notice) => !notice || !Number.isSafeInteger(notice.id) || !Number.isFinite(notice.at) ||
+      !["started", "completed", "failed", "timedOut", "confirmation", "quotaBlocked", "checkpoint", "checkpointFailed"].includes(notice.kind))
+  )) return null;
   return frame;
 }
 

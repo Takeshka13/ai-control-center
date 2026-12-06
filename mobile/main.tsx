@@ -1,3 +1,5 @@
+import { formatBytes } from "@/lib/bytes";
+import { noticeLabels } from "@/lib/notice-labels";
 import "@fontsource-variable/inter";
 import "@/index.css";
 import "./mobile.css";
@@ -308,6 +310,19 @@ function ToolCard({
   );
 }
 
+const schedulerCopy = {
+  en: {
+    title: "AI Scheduler",
+    modes: { manual: "Manual", automatic: "Automatic", night: "Night automation window", paused: "Paused", unavailable: "Unavailable" },
+    counts: { queued: "Queued", running: "Running", completed: "Completed", failed: "Errors" },
+  },
+  ru: {
+    title: "Планировщик ИИ",
+    modes: { manual: "Ручной режим", automatic: "Автоматический режим", night: "Окно ночной автоматизации", paused: "На паузе", unavailable: "Недоступен" },
+    counts: { queued: "В очереди", running: "Выполняются", completed: "Завершены", failed: "Ошибки" },
+  },
+};
+
 function App() {
   const [locale, setLocale] = useState<Locale>(() => {
     const saved = pref("acc-language");
@@ -329,6 +344,7 @@ function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [kiosk, setKiosk] = useState(false);
   const c = translations[locale];
+  const scheduler = schedulerCopy[locale];
   const expire = useCallback(() => {
     setUsedInvite(true);
     setMode("pair");
@@ -358,10 +374,10 @@ function App() {
     ) ?? [];
   const percent = (metric?: number) =>
     metric == null ? c.missing : `${number.format(metric)}%`;
-  const formatBytes = (used?: number, total?: number) =>
+  const capacity = (used?: number, total?: number) =>
     used == null || total == null
       ? c.missing
-      : `${number.format(used / 1024 ** 3)} / ${number.format(total / 1024 ** 3)} GiB`;
+      : `${formatBytes(used, locale)} / ${formatBytes(total, locale)}`;
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -557,7 +573,7 @@ function App() {
                   <article className="mobile-card">
                     <h2>RAM</h2>
                     <strong>
-                      {formatBytes(
+                      {capacity(
                         value(frame?.system?.memory.usedBytes),
                         value(frame?.system?.memory.totalBytes),
                       )}
@@ -582,7 +598,7 @@ function App() {
                       gpu.map((item, index) => (
                         <strong key={index}>
                           {gpu.length > 1 && `#${index + 1} · `}
-                          {formatBytes(
+                          {capacity(
                             value(item.vramUsedBytes),
                             value(item.vramTotalBytes),
                           )}
@@ -593,6 +609,17 @@ function App() {
                     )}
                   </article>
                 </div>
+                {frame?.scheduler && (
+                  <article className="mobile-card">
+                    <h2>{scheduler.title}</h2>
+                    <p>{present ? scheduler.modes[frame.scheduler.status] : c.stale}</p>
+                    <dl>
+                      {(["queued", "running", "completed", "failed"] as const).map((key) => (
+                        <div key={key}><dt>{scheduler.counts[key]}</dt><dd>{present && frame.scheduler ? number.format(frame.scheduler[key]) : "—"}</dd></div>
+                      ))}
+                    </dl>
+                  </article>
+                )}
                 <h2>{c.tools}</h2>
                 <div className="mobile-grid">
                   {tools.length ? (
@@ -683,7 +710,10 @@ function App() {
                       {c[event.kind as keyof Copy] ?? c.unknown}
                     </li>
                   ))}
-                {!frame?.events.length && lostAt === undefined && (
+                {frame?.notices?.slice().reverse().map((notice) => (
+                  <li key={`notice-${notice.id}`}><time>{date.format(notice.at)}</time> · {noticeLabels[locale][notice.kind]}</li>
+                ))}
+                {!frame?.events.length && !frame?.notices?.length && lostAt === undefined && (
                   <li>{c.none}</li>
                 )}
               </ol>

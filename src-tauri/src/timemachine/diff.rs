@@ -24,6 +24,33 @@ struct Difference {
     after: Option<Entry>,
 }
 
+impl Comparison {
+    pub fn scheduler_changes(self) -> crate::scheduler::ProjectChanges {
+        let mut budget = 32_000usize;
+        let mut files = Vec::new();
+        let mut truncated = false;
+        for item in self
+            .files
+            .into_iter()
+            .filter(|item| item.status != "unchanged")
+        {
+            if files.len() == 100 || item.path.len() > budget {
+                truncated = true;
+                break;
+            }
+            budget -= item.path.len();
+            files.push((item.status.into(), item.path));
+        }
+        crate::scheduler::ProjectChanges {
+            added: self.added,
+            changed: self.changed,
+            removed: self.removed,
+            files,
+            truncated,
+        }
+    }
+}
+
 pub fn compare(mut before: Manifest, mut after: Manifest) -> Comparison {
     let paths: BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
     let mut result = Comparison {
