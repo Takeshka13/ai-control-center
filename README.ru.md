@@ -1,28 +1,125 @@
-# AI Control Center
+<div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="branding/acc-logo-on-light.svg">
-  <img src="branding/acc-logo.png" alt="AI Control Center" height="112">
-</picture>
+<img src="docs/media/github-banner.png" alt="AI Control Center" width="100%">
+
+# AI Control Center
 
 **PowerToys for the AI Era.**
 
-[English](README.md)
+Следи за ИИ-агентами. Подключай телефон. Защищай свои проекты.
 
-AI Control Center — приложение для Windows, которое показывает нагрузку компьютера и наблюдаемую активность локальных ИИ-инструментов.
+[![Release](https://img.shields.io/github/v/release/Takeshka13/ai-control-center?include_prereleases&style=for-the-badge&color=C200FB)](https://github.com/Takeshka13/ai-control-center/releases)
+[![License](https://img.shields.io/badge/License-MIT-C200FB?style=for-the-badge)](LICENSE)
+[![Platform](https://img.shields.io/badge/Windows-x64-303034?style=for-the-badge&logo=windows)](docs/INSTALLATION.md)
+[![Stars](https://img.shields.io/github/stars/Takeshka13/ai-control-center?style=for-the-badge&color=C200FB)](https://github.com/Takeshka13/ai-control-center/stargazers)
 
-## Установка
+[![Download](https://img.shields.io/badge/Download_for_Windows-C200FB?style=for-the-badge)](https://github.com/Takeshka13/ai-control-center/releases)
 
-Кандидат v0.1.0 предназначен для Windows 10 и 11 x64. Для обычной установки используйте NSIS. Доступны также MSI и отдельный EXE для компьютеров с WebView2 Runtime. Приложение использует встроенные ресурсы. [Инструкция и известные ограничения](docs/INSTALLATION.md#установка-на-windows)
+[English](README.md) · [Русский](README.ru.md) · [Документация](docs/ARCHITECTURE.md) · [Сообщить об ошибке](https://github.com/Takeshka13/ai-control-center/issues)
+
+</div>
+
+---
+
+## Весь рабочий процесс с ИИ — в одном приложении
+
+AI Control Center — бесплатное приложение с открытым исходным кодом для мониторинга ИИ-инструментов, системных ресурсов и защиты локальных проектов.
+
+Для работы самого AI Control Center не требуется обязательная регистрация или облачный сервис. Мониторинг и снимки выполняются локально. Поддерживаемые ИИ-инструменты могут требовать собственные учётные записи.
 
 ## Возможности
 
-- **Dashboard** показывает системные показатели и историю CPU и RAM за последнюю минуту.
-- **AI Task Manager** обнаруживает локальные инструменты и показывает подтверждённые сведения о сессиях Codex, задачах, токенах и квотах.
-- **AI TimeMachine** хранит локальные точки восстановления, сравнивает файлы и создаёт защитный снимок перед изменениями. Git необязателен. [Область защиты и восстановление](docs/AI_TIMEMACHINE.md)
-- **AI Connect** подключает браузер телефона по QR-коду для мониторинга. Экспериментальный режим HTTP не шифрует трафик. [Подключение Android](docs/INSTALLATION.md#подключение-телефона)
-- **Настройки** сохраняют язык EN/RU, один из 14 вариантов оформления и интервал телеметрии.
+| Модуль | Назначение | Статус |
+|---|---|---|
+| Dashboard | Мониторинг CPU, RAM, GPU и видеопамяти | Доступен |
+| AI Task Manager | Сессии Codex, токены, квоты и агенты | Доступен |
+| AI Connect | Мониторинг с телефона через локальную сеть | Доступен |
+| AI TimeMachine | Контрольные точки, сравнение и восстановление файлов | Доступен |
+| AI Themes | 14 вариантов оформления | Доступен |
+| AI Scheduler | Очередь заданий и расписание | В разработке |
+| AI Passport | Общий контекст и переносимая память | Запланирован |
+| AI Doctor | Диагностика ИИ-инструментов | Запланирован |
+| AI Guild | Рабочее пространство команды агентов | Запланирован |
+| AI Game Mode | Управление системными ресурсами | Запланирован |
+| AI Capture | Передача экранного контекста ИИ | Запланирован |
+| AI Extensions | Расширения сообщества | Запланирован |
 
-Расписание, каталог моделей и агентов, уведомления и удалённые действия запланированы. [Дорожная карта](docs/ROADMAP.md)
+## Dashboard
 
-[Изменения](CHANGELOG.md) · [Участие в разработке](CONTRIBUTING.md) · [Безопасность](SECURITY.md) · [Лицензия MIT](LICENSE)
+Системные показатели в реальном времени, графики загрузки CPU и RAM за последнюю минуту, сведения об оборудовании и дисках, настраиваемый интервал обновления. Доступность метрик зависит от оборудования.
+
+## AI Task Manager
+
+Обнаружение установленных и работающих ИИ-инструментов. Мониторинг поддерживаемых сессий Codex, наблюдаемой активности, доступных данных о токенах, квотах и связях агентов. Пассивный мониторинг не требует дополнительных запросов к моделям.
+
+[Поддерживаемые адаптеры и ограничения](docs/PROVIDER_ADAPTERS.md)
+
+## AI Connect
+
+Подключи смартфон через QR-код и наблюдай за системными показателями, ИИ-инструментами и доступной статистикой в браузере телефона. Поддерживаются полноэкранный режим, переподключение, независимое оформление и отзыв доступа.
+
+> Экспериментальный режим AI Connect использует незашифрованный HTTP в локальной сети. Сервер выключен по умолчанию. Доступен только мониторинг. Используйте доверенную сеть.
+
+[Подключение и безопасность](docs/AI_CONNECT.md)
+
+## AI TimeMachine
+
+Создавай локальные контрольные точки проектов с Git и без Git. Сравнивай файлы, просматривай различия и восстанавливай выбранные файлы или защищаемую область проекта. Перед восстановлением создаётся защитный снимок. Повторяющееся содержимое дедуплицируется по SHA-256.
+
+Автоматический снимок, созданный при обнаружении активности агента, не гарантирует сохранение состояния до первой правки. Для точной исходной точки создавайте ручной снимок перед запуском агента.
+
+[Область защиты и восстановление](docs/AI_TIMEMACHINE.md)
+
+## Оформление
+
+14 вариантов оформления: Original, Light, Electric Night, Burgundy, Cyberpunk, Deep Ocean, Emerald, Inferno, Midnight Blue, Sakura, Arctic, Matcha, Porcelain и System.
+
+Русский и английский языки, сворачиваемая навигация и локальное сохранение настроек.
+
+## Производительность
+
+| CPU в фоне | Частная резидентная RAM | Установщик NSIS |
+|:---:|:---:|:---:|
+| **~0,31%** | **~122 МБ** | **4,77 МБ** |
+
+Показатели предыдущего кандидата на релиз измерены на AMD Ryzen 5 4500U с 16 ГБ оперативной памяти за 45 секунд на режим, включая процессы WebView2. Суммарный рабочий набор памяти в свёрнутом режиме составлял около 421 МБ и может включать общие страницы памяти. Создание снимков и сравнение файлов требуют дополнительных ресурсов. Долгосрочные замеры ещё не выполнены.
+
+## Установка
+
+Windows 10 / 11 x64. Требуется Microsoft Edge WebView2 Runtime.
+
+Загрузите предварительную версию на странице [Releases](https://github.com/Takeshka13/ai-control-center/releases).
+
+| Пакет | Назначение |
+|---|---|
+| Setup EXE | Рекомендуемый установщик |
+| MSI | Пакет Windows Installer |
+| Standalone EXE | Запуск без установки при наличии WebView2 |
+
+Исполняемые файлы пока не имеют цифровой подписи. Полный цикл установки и удаления на чистой Windows ещё предстоит проверить.
+
+[Инструкция и известные ограничения](docs/INSTALLATION.md#установка-на-windows) · [Контрольные суммы SHA-256](docs/RELEASE_v0.1.0.md)
+
+## Технологии и разработка
+
+Rust, Tauri 2, React, TypeScript, SQLite, Vite.
+
+Подробные требования, команды запуска и проверки находятся в [англоязычном README](README.md#development). Кандидат v0.1.0 прошёл 63 автоматических теста.
+
+## Документация
+
+[Архитектура](docs/ARCHITECTURE.md) · [Дорожная карта](docs/ROADMAP.md) · [Изменения](CHANGELOG.md) · [Участие в разработке](CONTRIBUTING.md) · [Безопасность](SECURITY.md) · [Лицензия MIT](LICENSE) · [Лицензия шрифта Inter](public/licenses/Inter-OFL.txt)
+
+---
+
+<div align="center">
+
+<img src="branding/acc-icon.png" width="72" alt="AI Control Center">
+
+**PowerToys for the AI Era.**
+
+Если AI Control Center оказался полезен, поставь звезду проекту на GitHub.
+
+[![Star on GitHub](https://img.shields.io/badge/Star_on_GitHub-C200FB?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Takeshka13/ai-control-center)
+
+</div>

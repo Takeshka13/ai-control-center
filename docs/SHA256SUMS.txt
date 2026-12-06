@@ -1,0 +1,3 @@
+f1d837d5ca9445433ebdfa20148f3d269c5fef79ac1b8946f2ba4c54d2de720f  ai-control-center.exe
+c2fee84c42b047931e13763d35bfea97e63c7f0de8222db5b37b0abe681ce7d9  AI.Control.Center_0.1.0_x64_en-US.msi
+2d185fa5fbeb975343293ce36b9ebbab0122a7ff109ac756722a36dddb5eccd6  AI.Control.Center_0.1.0_x64-setup.exe

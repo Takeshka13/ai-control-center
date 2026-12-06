@@ -28,7 +28,7 @@ AI Control Center is a free, open-source, local-first desktop application for mo
 
 Built for developers, AI enthusiasts and anyone working with AI-powered tools.
 
-No mandatory account. No mandatory cloud service. Your data stays on your computer unless you explicitly enable supported integrations.
+AI Control Center itself requires no account or mandatory cloud service. Monitoring and snapshots are local; supported AI tools may require their own accounts. Optional AI Connect shares a limited telemetry feed over the local network.
 
 ## Features
 
@@ -140,13 +140,13 @@ Designed to stay lightweight while monitoring your AI workflow.
 
 | Background CPU | Private resident RAM | NSIS installer |
 |:---:|:---:|:---:|
-| **~0.31%** | **~117 MiB** | **4.55 MiB** |
+| **~0.31%** | **~122 MB** | **4.77 MB** |
 
 </div>
 
 Earlier release-candidate benchmarks were measured on an AMD Ryzen 5 4500U system with 16 GB of RAM over 45-second intervals, including WebView2 child processes.
 
-Total working set was approximately 402 MiB in minimized mode and may include shared memory pages. Snapshot creation and file comparison require additional resources.
+Total working set was approximately 421 MB in minimized mode and may include shared memory pages. Snapshot creation and file comparison require additional resources.
 
 Actual performance depends on your hardware and workload. Long-duration memory testing remains pending.
 
@@ -155,6 +155,8 @@ Actual performance depends on your hardware and workload. Long-duration memory t
 ### Windows 10 / 11 x64
 
 Download the first preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
+
+[Release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
 
 | Package | Description |
 |---|---|
