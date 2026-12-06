@@ -1,40 +1,245 @@
-# AI Control Center
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="branding/acc-logo-on-light.svg">
-  <img src="branding/acc-logo.png" alt="AI Control Center" height="112">
-</picture>
+<div align="center">
+
+<img src="docs/media/github-banner.png" alt="AI Control Center" width="100%">
+
+# AI Control Center
 
 **PowerToys for the AI Era.**
 
-[Русский](README.ru.md)
+Monitor your agents. Connect your phone. Protect your projects.
 
-A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally.
+[![Release](https://img.shields.io/github/v/release/Takeshka13/ai-control-center?include_prereleases&style=for-the-badge&color=C200FB)](https://github.com/Takeshka13/ai-control-center/releases)
+[![License](https://img.shields.io/badge/License-MIT-C200FB?style=for-the-badge)](LICENSE)
+[![Platform](https://img.shields.io/badge/Windows-x64-303034?style=for-the-badge&logo=windows)](docs/INSTALLATION.md)
+[![Stars](https://img.shields.io/github/stars/Takeshka13/ai-control-center?style=for-the-badge&color=C200FB)](https://github.com/Takeshka13/ai-control-center/stargazers)
 
-AI Task Manager passively detects local tools and reads supported Codex session metadata. It distinguishes running processes from recorded task activity and shows available token usage, quota windows, and agent relationships. [Provider adapters](docs/PROVIDER_ADAPTERS.md)
+[![Download](https://img.shields.io/badge/Download_for_Windows-C200FB?style=for-the-badge)](https://github.com/Takeshka13/ai-control-center/releases)
 
-AI Connect pairs a phone over the local network for read-only monitoring of PC metrics and observed AI activity. The experimental HTTP server is off until you choose an interface and accept the unencrypted transport. [Android setup and security](docs/AI_CONNECT.md)
+[English](README.md) · [Русский](README.ru.md) · [Documentation](docs/ARCHITECTURE.md) · [Report a bug](https://github.com/Takeshka13/ai-control-center/issues)
 
-AI TimeMachine keeps local checkpoints for Windows projects with or without Git. Compare files or preview a restore with an automatic safety checkpoint. [Protection scope and recovery](docs/AI_TIMEMACHINE.md)
+</div>
 
-## Install on Windows
+---
 
-The v0.1.0 release candidate targets Windows 10 and 11 x64. Use the NSIS installer for normal installation, the MSI for Windows Installer workflows, or the standalone EXE on a PC with WebView2 Runtime. Release binaries use embedded assets. [Installation, signing and known limitations](docs/INSTALLATION.md)
+## Your entire AI workflow. One control center.
 
-The Dashboard, AI Task Manager, AI Connect, AI TimeMachine and Settings are available. Scheduling, agent inventories, recovery notifications and remote actions are planned. [Roadmap](docs/ROADMAP.md)
+AI Control Center is a free, open-source, local-first desktop application for monitoring AI tools, tracking agent activity, connecting your smartphone and protecting your projects.
 
-## Develop on Windows
+Built for developers, AI enthusiasts and anyone working with AI-powered tools.
 
-Install Node.js 22.13+ (22.x, 24.x or 26.x), the stable Rust MSVC toolchain with `rustfmt` and `clippy`, the Visual Studio C++ x64 toolchain, Windows SDK and WebView2 Runtime. Reopen your terminal after installing Rust so it sees Cargo on `PATH`.
+No mandatory account. No mandatory cloud service. Your data stays on your computer unless you explicitly enable supported integrations.
+
+## Features
+
+| Module | Description | Status |
+|---|---|---|
+| Dashboard | Real-time CPU, RAM, GPU and VRAM monitoring | Available |
+| AI Task Manager | Codex sessions, agents, tokens and quota monitoring | Available |
+| AI Connect | Live monitoring from your smartphone | Available |
+| AI TimeMachine | Project snapshots, file comparison and recovery | Available |
+| AI Themes | 14 appearance options | Available |
+| AI Scheduler | Automated task queue and scheduling | In development |
+| AI Passport | Shared context and portable AI memory | Planned |
+| AI Doctor | AI tool diagnostics and troubleshooting | Planned |
+| AI Guild | Visual AI agent workspace | Planned |
+| AI Game Mode | System resource management | Planned |
+| AI Capture | Screen context for AI assistants | Planned |
+| AI Extensions | Community-powered extension system | Planned |
+
+## Dashboard
+
+Monitor your computer in real time.
+
+- CPU, RAM, GPU and VRAM usage.
+- CPU and RAM history charts.
+- System information.
+- Configurable refresh interval.
+- AI tool activity overview.
+
+Hardware metric availability depends on the system and supported adapters.
+
+## AI Task Manager
+
+Understand what your AI tools are actually doing.
+
+- Detect installed and running AI tools.
+- Monitor supported Codex sessions.
+- View observed task activity.
+- Track input, output and cached tokens.
+- Monitor available quota information.
+- Discover recorded agent relationships.
+- View available FreeLLMAPI activity.
+
+Passive monitoring does not require additional AI inference requests.
+
+[Supported providers and limitations](docs/PROVIDER_ADAPTERS.md)
+
+## AI Connect
+
+Turn your smartphone into a dedicated AI monitoring dashboard.
+
+- QR-code device pairing.
+- Real-time system telemetry.
+- AI tool and agent activity.
+- Available token and quota information.
+- Fullscreen monitoring mode.
+- Automatic reconnection.
+- Independent appearance settings.
+- Device access revocation.
+
+No separate mobile application is required for browser-based monitoring.
+
+> AI Connect currently uses experimental unencrypted HTTP over a local network. It is disabled by default and supports read-only monitoring. Use it only on a trusted network.
+
+[Connection guide and security](docs/AI_CONNECT.md)
+
+## AI TimeMachine
+
+Protect your projects from unexpected AI-generated changes.
+
+- Local project checkpoints.
+- Support for projects with and without Git.
+- Content deduplication using SHA-256.
+- File comparison and text diffs.
+- Individual file and project recovery.
+- Automatic safety checkpoint before restoration.
+- Configurable file exclusions.
+- Optional snapshots triggered by observed Codex activity.
+
+Automatic activity-based checkpoints are not guaranteed to precede the first file modification. Create a manual checkpoint before starting an agent when an exact baseline is required.
+
+[Protection scope and recovery](docs/AI_TIMEMACHINE.md)
+
+## Make it yours
+
+Choose from 14 appearance options:
+
+- Original
+- Light
+- Electric Night
+- Burgundy
+- Cyberpunk
+- Deep Ocean
+- Emerald
+- Inferno
+- Midnight Blue
+- Sakura
+- Arctic
+- Matcha
+- Porcelain
+- System
+
+Includes English and Russian localization, collapsible navigation and persistent settings.
+
+## Performance
+
+Designed to stay lightweight while monitoring your AI workflow.
+
+<div align="center">
+
+| Background CPU | Private resident RAM | NSIS installer |
+|:---:|:---:|:---:|
+| **~0.31%** | **~117 MiB** | **4.55 MiB** |
+
+</div>
+
+Earlier release-candidate benchmarks were measured on an AMD Ryzen 5 4500U system with 16 GB of RAM over 45-second intervals, including WebView2 child processes.
+
+Total working set was approximately 402 MiB in minimized mode and may include shared memory pages. Snapshot creation and file comparison require additional resources.
+
+Actual performance depends on your hardware and workload. Long-duration memory testing remains pending.
+
+## Installation
+
+### Windows 10 / 11 x64
+
+Download the first preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
+
+| Package | Description |
+|---|---|
+| Setup EXE | Recommended installer for most users |
+| MSI | Windows Installer package |
+| Standalone EXE | Run without installation |
+
+Microsoft Edge WebView2 Runtime is required.
+
+Release executables are currently unsigned. Full installation and removal testing on clean Windows systems remains pending.
+
+[Installation guide and known limitations](docs/INSTALLATION.md)
+
+## Technology stack
+
+<div align="center">
+
+![Rust](https://img.shields.io/badge/Rust-101012?style=for-the-badge&logo=rust&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri_2-101012?style=for-the-badge&logo=tauri)
+![React](https://img.shields.io/badge/React-101012?style=for-the-badge&logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-101012?style=for-the-badge&logo=typescript)
+![SQLite](https://img.shields.io/badge/SQLite-101012?style=for-the-badge&logo=sqlite)
+![Vite](https://img.shields.io/badge/Vite-101012?style=for-the-badge&logo=vite)
+
+</div>
+
+## Roadmap
+
+- [x] Application foundation
+- [x] System telemetry
+- [x] Application design system
+- [x] AI Task Manager
+- [x] AI Connect
+- [x] Theme collection
+- [x] AI TimeMachine
+- [x] First release candidate
+- [ ] AI Scheduler
+- [ ] AI Passport
+- [ ] AI Doctor
+- [ ] AI Guild
+- [ ] AI Game Mode
+- [ ] AI Capture
+- [ ] Secure remote monitoring and control
+- [ ] Custom themes and community extensions
+- [ ] Linux and macOS support
+
+[Full development roadmap](docs/ROADMAP.md)
+
+## Development
+
+### Requirements
+
+- Node.js 22.13+ (22.x, 24.x or 26.x)
+- Stable Rust MSVC toolchain
+- Rustfmt and Clippy
+- Visual Studio C++ x64 toolchain
+- Windows SDK
+- WebView2 Runtime
+
+### Getting started
 
 ```powershell
+git clone https://github.com/Takeshka13/ai-control-center.git
+cd ai-control-center
 npm ci
 npm run tauri dev
 ```
 
-In VS Code, install the workspace’s recommended extensions and select **AI Control Center — Rust** in **Run and Debug**. F5 starts Vite, builds the Rust binary and opens the app in CodeLLDB. After debugging, use **Tasks: Terminate Task** to stop **Vite: start** before running the Tauri CLI in another terminal. Use WebView DevTools in debug builds to inspect the React UI.
+Reopen your terminal after installing Rust so that Cargo is available on PATH.
 
-## Checks
+In VS Code, install the workspace's recommended extensions and select **AI Control Center — Rust** in **Run and Debug**.
+
+F5 starts Vite, builds the Rust binary and opens the application in CodeLLDB.
+
+After debugging, use **Tasks: Terminate Task** to stop **Vite: start** before running the Tauri CLI in another terminal.
+
+Use WebView DevTools in debug builds to inspect the React UI.
+
+### Build
+
+```powershell
+npm run tauri build
+```
+
+### Checks
 
 ```powershell
 npm run typecheck
@@ -48,11 +253,49 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri info
 ```
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security](SECURITY.md)
-- [AI team and model checks](docs/AI_TEAM.md)
-- [Contributor and agent instructions](AGENTS.md)
-- [MIT license](LICENSE)
-- [Inter font license](public/licenses/Inter-OFL.txt)
+The v0.1.0 release candidate passed 63 automated tests.
+
+## Documentation
+
+| Document | Link |
+|---|---|
+| Architecture | [ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Installation | [INSTALLATION.md](docs/INSTALLATION.md) |
+| Provider adapters | [PROVIDER_ADAPTERS.md](docs/PROVIDER_ADAPTERS.md) |
+| AI Connect | [AI_CONNECT.md](docs/AI_CONNECT.md) |
+| AI TimeMachine | [AI_TIMEMACHINE.md](docs/AI_TIMEMACHINE.md) |
+| Roadmap | [ROADMAP.md](docs/ROADMAP.md) |
+| AI development team | [AI_TEAM.md](docs/AI_TEAM.md) |
+| Agent instructions | [AGENTS.md](AGENTS.md) |
+| Changelog | [CHANGELOG.md](CHANGELOG.md) |
+| Security | [SECURITY.md](SECURITY.md) |
+
+## Contributing
+
+Contributions are welcome!
+
+You can help by reporting bugs, suggesting features, improving documentation, creating translations or contributing code.
+
+Please read the [contribution guidelines](CONTRIBUTING.md) before submitting a pull request.
+
+## License
+
+AI Control Center is released under the [MIT License](LICENSE).
+
+[Inter font license](public/licenses/Inter-OFL.txt)
+
+---
+
+<div align="center">
+
+<img src="branding/acc-icon.png" width="72" alt="AI Control Center">
+
+### PowerToys for the AI Era.
+
+If AI Control Center makes your workflow better, consider giving the project a star.
+
+**Built for the AI community.**
+
+[![Star on GitHub](https://img.shields.io/badge/Star_on_GitHub-C200FB?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Takeshka13/ai-control-center)
+
+</div>
