@@ -51,6 +51,14 @@ test("mobile freshness uses the measurement and reconnect delays are bounded", (
   );
 });
 
+test("the optional scheduler projection accepts only known modes and nonnegative counts", () => {
+  const scheduler = { status: "paused", queued: 2, running: 0, completed: 1, failed: 0 };
+  assert.equal(parseFrame({ ...frame, scheduler })?.scheduler, scheduler);
+  assert.equal(parseFrame({ ...frame, scheduler: { ...scheduler, queued: -1 } }), null);
+  assert.equal(parseFrame({ ...frame, scheduler: { ...scheduler, status: "editing" } }), null);
+  assert.equal(parseFrame(frame)?.scheduler, undefined);
+});
+
 test("SSE parser receives split samples and heartbeat and rejects oversized messages", async () => {
   const encoder = new TextEncoder();
   function source(...pieces) {

@@ -23,7 +23,7 @@ type Checkpoint = {
   name: string;
   description: string;
   createdAt: number;
-  kind: "manual" | "observed_activity" | "after_task" | "before_restore";
+  kind: "manual" | "observed_activity" | "after_task" | "before_restore" | "scheduler";
   fileCount: number;
   bytes: number;
   gitCommit: string | null;

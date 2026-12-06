@@ -67,6 +67,30 @@ impl Machine {
             let _ = self.observations.try_send(event);
         }
     }
+
+    pub fn scheduler_workspace(
+        &self,
+        app: &AppHandle,
+        input: &ai_control_center::scheduler::JobInput,
+        job: i64,
+    ) -> ai_control_center::scheduler::Result<ai_control_center::scheduler::Workspace> {
+        let mut slot = self.timeline.lock().map_err(|_| "project")?;
+        let timeline = slot.as_mut().ok_or("project")?;
+        let result =
+            timeline.scheduler_workspace(&input.project, job, input.checkpoint, &|report| {
+                publish(app, report)
+            });
+        if input.checkpoint {
+            finish(app, result.as_ref().err().map(|error| error.code()));
+        }
+        result.map_err(|_| {
+            if input.checkpoint {
+                "checkpoint"
+            } else {
+                "project"
+            }
+        })
+    }
 }
 
 fn publish(app: &AppHandle, progress: Progress<'_>) {

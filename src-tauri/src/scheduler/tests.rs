@@ -1,0 +1,402 @@
+use super::*;
+use rusqlite::Connection;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn memory() -> Store {
+    Store::init(Connection::open_in_memory().unwrap(), None).unwrap()
+}
+
+fn input(name: &str) -> JobInput {
+    JobInput {
+        name: name.into(),
+        description: "local test".into(),
+        prompt: "testing".into(),
+        project: "project".into(),
+        tool: "codex".into(),
+        priority: 1,
+        scheduled_at: None,
+        queue_order: 0,
+        dependency: None,
+        automatic: false,
+        checkpoint: true,
+        retries: 0,
+        timeout_minutes: 1,
+    }
+}
+
+fn enqueue(store: &mut Store, input: JobInput) -> i64 {
+    let name = input.name.clone();
+    store.save(None, input, false, 1_000).unwrap();
+    store
+        .view(None, Quota::Unknown, true)
+        .unwrap()
+        .jobs
+        .into_iter()
+        .find(|job| job.input.name == name)
+        .unwrap()
+        .id
+}
+
+fn get(store: &Store, id: i64) -> Job {
+    store
+        .view(None, Quota::Unknown, true)
+        .unwrap()
+        .jobs
+        .into_iter()
+        .find(|job| job.id == id)
+        .unwrap()
+}
+
+fn enable(store: &mut Store, concurrency: u8) {
+    store
+        .settings(Settings {
+            enabled: true,
+            paused: false,
+            concurrency,
+        })
+        .unwrap();
+}
+
+fn complete() -> Outcome {
+    Outcome {
+        status: "completed",
+        result: Some("test result".into()),
+        error: None,
+    }
+}
+
+#[test]
+fn saves_and_edits_draft_without_enabling_automation() {
+    let mut store = memory();
+    store.save(None, input("draft"), true, 1_000).unwrap();
+    let job = get(&store, 1);
+    assert_eq!(job.status, "draft");
+    assert_eq!(job.input.prompt, "testing");
+    assert_eq!(store.summary().unwrap().status, Mode::Manual);
+    store.save(Some(1), input("edited"), false, 1_001).unwrap();
+    assert_eq!(get(&store, 1).input.name, "edited");
+    assert!(store.claim(1_002, Quota::Available).unwrap().is_none());
+}
+
+#[test]
+fn priority_then_queue_order_with_schedule_and_parallelism() {
+    let mut store = memory();
+    enable(&mut store, 2);
+    let mut low = input("low");
+    low.automatic = true;
+    let low = enqueue(&mut store, low);
+    let mut delayed = input("delayed");
+    delayed.project = "another".into();
+    delayed.scheduled_at = Some(2_000);
+    delayed.priority = 2;
+    delayed.automatic = true;
+    let delayed = enqueue(&mut store, delayed);
+    let mut first = input("first");
+    first.automatic = true;
+    first.queue_order = -2;
+    let first = enqueue(&mut store, first);
+    let claim = store.claim(1_000, Quota::Available).unwrap().unwrap();
+    assert_eq!(claim.job.id, first);
+    assert!(store.claim(1_999, Quota::Available).unwrap().is_none());
+    assert_eq!(
+        store
+            .claim(2_000, Quota::Available)
+            .unwrap()
+            .unwrap()
+            .job
+            .id,
+        delayed
+    );
+    assert!(store.claim(2_000, Quota::Available).unwrap().is_none());
+    store.finish(&claim, complete(), 2_100).unwrap();
+    assert_eq!(
+        store
+            .claim(2_100, Quota::Available)
+            .unwrap()
+            .unwrap()
+            .job
+            .id,
+        low
+    );
+}
+
+#[test]
+fn dependency_waits_for_success_and_cycles_are_rejected_without_writing() {
+    let mut store = memory();
+    let parent = enqueue(&mut store, input("parent"));
+    let mut child = input("child");
+    child.dependency = Some(parent);
+    let child = enqueue(&mut store, child);
+    let mut updated = input("parent");
+    updated.dependency = Some(child);
+    assert_eq!(
+        store.save(Some(parent), updated, false, 1_001),
+        Err("dependency")
+    );
+    assert_eq!(get(&store, parent).input.dependency, None);
+    store.request(child, false, 1_002).unwrap();
+    assert!(store.claim(1_003, Quota::Available).unwrap().is_none());
+    store.request(parent, false, 1_003).unwrap();
+    let claim = store.claim(1_003, Quota::Available).unwrap().unwrap();
+    assert_eq!(claim.job.id, parent);
+    store.finish(&claim, complete(), 1_004).unwrap();
+    assert_eq!(
+        store
+            .claim(1_005, Quota::Available)
+            .unwrap()
+            .unwrap()
+            .job
+            .id,
+        child
+    );
+    assert_eq!(store.remove(parent), Err("state"));
+}
+
+#[test]
+fn restart_preserves_preferences_and_recovers_running_jobs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.sqlite3");
+    let preferences = Connection::open(path).unwrap();
+    preferences.execute_batch("CREATE TABLE settings (locale TEXT); INSERT INTO settings VALUES ('ru'); PRAGMA user_version=2;").unwrap();
+    let id;
+    {
+        let mut store = Store::open(dir.path()).unwrap();
+        assert!(Store::open(dir.path()).is_err());
+        enable(&mut store, 1);
+        let mut running = input("running");
+        running.automatic = true;
+        id = enqueue(&mut store, running);
+        assert!(store.claim(1_001, Quota::Available).unwrap().is_some());
+        let mut manual = input("manual");
+        manual.project = "other".into();
+        let manual = enqueue(&mut store, manual);
+        store.request(manual, true, 1_001).unwrap();
+    }
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(get(&store, id).status, "interrupted");
+    let view = store.view(None, Quota::Unknown, true).unwrap();
+    assert_eq!(view.runs[0].status, "interrupted");
+    assert!(store.claim(2_000, Quota::Available).unwrap().is_none());
+    assert_eq!(
+        preferences
+            .query_row("SELECT locale FROM settings", [], |row| row
+                .get::<_, String>(0))
+            .unwrap(),
+        "ru"
+    );
+    assert_eq!(
+        preferences
+            .pragma_query_value(None, "user_version", |row| row.get::<_, u8>(0))
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn duplicate_manual_requests_do_not_claim_twice() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("single"));
+    store.request(id, false, 1_000).unwrap();
+    store.request(id, false, 1_000).unwrap();
+    let claim = store.claim(1_000, Quota::Available).unwrap().unwrap();
+    assert_eq!(store.request(id, false, 1_001), Err("state"));
+    assert!(store.claim(1_001, Quota::Available).unwrap().is_none());
+    store.finish(&claim, complete(), 1_003).unwrap();
+    assert_eq!(store.finish(&claim, complete(), 1_004), Err("state"));
+    assert_eq!(
+        store.view(None, Quota::Unknown, true).unwrap().runs.len(),
+        1
+    );
+}
+
+#[test]
+fn exhausted_quota_blocks_even_explicit_confirmation() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("quota"));
+    store.request(id, true, 1_001).unwrap();
+    assert!(store.claim(1_001, Quota::Exhausted).unwrap().is_none());
+    assert_eq!(get(&store, id).status, "waitingForQuota");
+    assert!(store.claim(1_002, Quota::Exhausted).unwrap().is_none());
+    assert!(store.claim(1_003, Quota::Unknown).unwrap().is_none());
+    assert_eq!(get(&store, id).status, "requiresConfirmation");
+}
+
+#[test]
+fn stale_quota_and_elapsed_reset_require_one_time_confirmation() {
+    let now = 400_000;
+    let quota: Limits =
+        serde_json::from_value(serde_json::json!({"primary":{"used_percent":10.0}})).unwrap();
+    assert!(quota.scheduler_state(now as u64) == Quota::Unknown);
+    let mut store = memory();
+    enable(&mut store, 1);
+    let mut job = input("stale");
+    job.automatic = true;
+    let id = enqueue(&mut store, job);
+    assert!(store.claim(now, Quota::Unknown).unwrap().is_none());
+    assert_eq!(get(&store, id).status, "requiresConfirmation");
+    store.request(id, true, now).unwrap();
+    assert!(
+        store
+            .claim(now, Quota::Unknown)
+            .unwrap()
+            .unwrap()
+            .confirm_unknown
+    );
+}
+
+#[test]
+fn overload_retry_is_limited_and_obeys_cooldown() {
+    let mut store = memory();
+    enable(&mut store, 1);
+    let mut job = input("retry");
+    job.automatic = true;
+    job.retries = 1;
+    let id = enqueue(&mut store, job);
+    let run = store.claim(1_002, Quota::Available).unwrap().unwrap();
+    store
+        .finish(&run, Outcome::error("failed", "transient"), 1_002)
+        .unwrap();
+    assert!(store.claim(61_001, Quota::Available).unwrap().is_none());
+    let run = store.claim(61_002, Quota::Available).unwrap().unwrap();
+    store
+        .finish(&run, Outcome::error("failed", "transient"), 61_002)
+        .unwrap();
+    assert_eq!(get(&store, id).status, "failed");
+    assert!(store.claim(500_000, Quota::Available).unwrap().is_none());
+}
+
+#[test]
+fn pause_cancel_and_remove_preserve_running_jobs() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("cancel"));
+    store
+        .settings(Settings {
+            enabled: true,
+            paused: true,
+            concurrency: 1,
+        })
+        .unwrap();
+    store.request(id, true, 1_000).unwrap();
+    assert!(store.claim(1_001, Quota::Available).unwrap().is_none());
+    assert_eq!(get(&store, id).status, "paused");
+    store.cancel(id, 1_002).unwrap();
+    enable(&mut store, 1);
+    assert!(store.claim(1_003, Quota::Available).unwrap().is_none());
+    assert_eq!(get(&store, id).status, "cancelled");
+    store.remove(id).unwrap();
+    assert!(store
+        .view(None, Quota::Unknown, true)
+        .unwrap()
+        .jobs
+        .is_empty());
+}
+
+#[test]
+fn requested_cancellation_and_unsupported_approval_never_restart_automatically() {
+    let mut store = memory();
+    enable(&mut store, 1);
+    for (name, status, reason) in [
+        ("stop", "interrupted", "stopped"),
+        ("approval", "requiresConfirmation", "approval_unsupported"),
+    ] {
+        let mut job = input(name);
+        job.automatic = true;
+        job.retries = 2;
+        let id = enqueue(&mut store, job);
+        let claim = store.claim(1_001, Quota::Available).unwrap().unwrap();
+        store
+            .finish(&claim, Outcome::error(status, reason), 1_002)
+            .unwrap();
+        assert!(store.claim(2_000, Quota::Available).unwrap().is_none());
+        assert_eq!(get(&store, id).status, status);
+    }
+}
+
+struct Fake(AtomicUsize);
+impl Adapter for Fake {
+    fn available(&self) -> bool {
+        true
+    }
+    fn execute<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a JobInput,
+        report: &'a Reporter,
+        _: watch::Receiver<bool>,
+    ) -> Execution<'a> {
+        Box::pin(async move {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            report.metadata(None, Some("fake-session")).unwrap();
+            complete()
+        })
+    }
+}
+
+#[tokio::test]
+async fn required_checkpoint_failure_never_invokes_executor() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("checkpoint"));
+    store.request(id, true, 1_000).unwrap();
+    let claim = store.claim(1_001, Quota::Unknown).unwrap().unwrap();
+    let store = Arc::new(Mutex::new(store));
+    let fake = Arc::new(Fake(AtomicUsize::new(0)));
+    let (_stop, rx) = watch::channel(false);
+    run_claim(
+        store.clone(),
+        ProviderCache::default(),
+        fake.clone(),
+        Arc::new(|input, _| {
+            assert!(input.checkpoint);
+            Err("checkpoint")
+        }),
+        claim,
+        rx,
+    )
+    .await;
+    assert_eq!(fake.0.load(Ordering::SeqCst), 0);
+    let guard = store.lock().unwrap();
+    assert_eq!(get(&guard, id).status, "failed");
+    assert_eq!(
+        guard.view(None, Quota::Unknown, true).unwrap().runs[0]
+            .error
+            .as_deref(),
+        Some("checkpoint")
+    );
+}
+
+#[tokio::test]
+async fn managed_executor_records_checkpoint_session_and_result() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("checkpoint-success"));
+    store.request(id, true, 1_000).unwrap();
+    let claim = store.claim(1_001, Quota::Unknown).unwrap().unwrap();
+    let store = Arc::new(Mutex::new(store));
+    let fake = Arc::new(Fake(AtomicUsize::new(0)));
+    let (_stop, rx) = watch::channel(false);
+    run_claim(
+        store.clone(),
+        ProviderCache::default(),
+        fake,
+        Arc::new(|_, _| {
+            Ok(Workspace {
+                path: PathBuf::from("fake"),
+                lease: Box::new(()),
+                checkpoint: Some("test-checkpoint".into()),
+            })
+        }),
+        claim,
+        rx,
+    )
+    .await;
+    let guard = store.lock().unwrap();
+    let view = guard.view(None, Quota::Unknown, true).unwrap();
+    assert_eq!(view.runs[0].status, "completed");
+    assert_eq!(view.runs[0].checkpoint.as_deref(), Some("test-checkpoint"));
+    assert_eq!(view.runs[0].session.as_deref(), Some("fake-session"));
+    assert_eq!(view.runs[0].result.as_deref(), Some("test result"));
+    let value = serde_json::to_value(guard.summary().unwrap()).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({"status":"manual","queued":0,"running":0,"completed":1,"failed":0})
+    );
+}

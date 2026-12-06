@@ -6,6 +6,7 @@ mod timeline_commands;
 
 use ai_control_center::connect::{self, Connect, ConnectStatus, Network, Pairing};
 use ai_control_center::providers::{ProviderCache, ProviderScan, ProviderSnapshot, PROVIDER_EVENT};
+use ai_control_center::scheduler::{self, Scheduler};
 use ai_control_center::telemetry::{Monitor, Sample, TELEMETRY_EVENT};
 use settings::{Change, Locale, SettingsStore};
 use state::{AppState, Snapshot, SNAPSHOT_EVENT};
@@ -126,6 +127,23 @@ async fn revoke_connect(
     connect.revoke(id).await
 }
 
+#[tauri::command]
+async fn ai_scheduler(
+    app: AppHandle,
+    action: scheduler::Action,
+) -> scheduler::Result<scheduler::View> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Scheduler>().command(action))
+        .await
+        .map_err(|_| "internal")?
+}
+
+#[tauri::command]
+async fn scheduler_summary(app: AppHandle) -> scheduler::Result<scheduler::Summary> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Scheduler>().summary())
+        .await
+        .map_err(|_| "internal")
+}
+
 fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::Error>> {
     let directory = app.path().app_local_data_dir()?;
     std::fs::create_dir_all(&directory)?;
@@ -145,7 +163,8 @@ fn main() {
                 .inspect_err(|error| eprintln!("Could not open settings: {error}"))
                 .ok();
             let state = AppState::new(store);
-            let interval = state.snapshot()?.settings.interval_seconds;
+            let settings = state.snapshot()?;
+            let interval = settings.settings.interval_seconds;
             let connect_path = handle
                 .path()
                 .app_local_data_dir()
@@ -163,6 +182,25 @@ fn main() {
             );
             let machine_feed = machine.clone();
             let cache = ProviderCache::default();
+            let scheduler_machine = machine.clone();
+            let scheduler_app = handle.clone();
+            let scheduler_feed = connect.clone();
+            let scheduler_events = handle.clone();
+            let scheduler_directory = settings
+                .settings_writable
+                .then(|| handle.path().app_local_data_dir().ok())
+                .flatten();
+            let scheduler = Scheduler::start(
+                scheduler_directory.as_deref(),
+                cache.clone(),
+                Arc::new(move |input, job| {
+                    scheduler_machine.scheduler_workspace(&scheduler_app, input, job)
+                }),
+                Arc::new(move |summary| {
+                    scheduler_feed.publish_scheduler(summary);
+                    let _ = scheduler_events.emit_to("main", scheduler::EVENT, summary);
+                }),
+            );
             let mut providers = ProviderScan::new(cache.clone());
             let monitor = Monitor::start(
                 Duration::from_secs(u64::from(interval)),
@@ -191,6 +229,7 @@ fn main() {
             app.manage(monitor);
             app.manage(connect);
             app.manage(machine);
+            app.manage(scheduler);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -207,6 +246,8 @@ fn main() {
             create_pairing,
             decide_pairing,
             revoke_connect,
+            ai_scheduler,
+            scheduler_summary,
             time_machine,
             timeline_pick_folder
         ])
@@ -217,6 +258,7 @@ fn main() {
     };
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
+            tauri::async_runtime::block_on(app.state::<Scheduler>().stop());
             app.state::<Monitor>().stop();
             let connect = app.state::<Connect>();
             tauri::async_runtime::block_on(connect.stop());

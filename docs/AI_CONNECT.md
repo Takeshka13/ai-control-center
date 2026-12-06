@@ -28,6 +28,8 @@ The system projection includes CPU usage, RAM and anonymous GPU/VRAM usage where
 
 The projections omit host/user names, prompts, responses, local paths, command arguments, process identifiers, project names, API keys and raw journal content. There is no remote terminal, process control, file access or agent task API.
 
+The optional scheduler field contains only mode and aggregate counts of queued, running, completed and failed or interrupted tasks. It carries no task identifiers or execution details.
+
 ## PWA and next steps
 
 A web app manifest, icons and a secure-context-only service worker are included. The service worker does not cache telemetry or provide offline monitoring. Regular HTTP on a LAN IP is generally not a secure context on Android. Use the browser or full-screen mode for this stage. Trusted HTTPS and validation of installed PWA behavior on physical devices remain future work.

@@ -28,6 +28,7 @@ import {
 } from "@/modules/connect/connect";
 import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
+import { SchedulerPage, SchedulerSummary } from "@/modules/scheduler/scheduler";
 import { Settings } from "@/modules/settings/settings";
 import { TimeMachinePage } from "@/modules/timeline/timeline";
 import { TaskManager, TaskSummary } from "@/modules/tasks/task-manager";
@@ -212,7 +213,10 @@ export function AppShell() {
                 <ConnectSummary locale={locale} status={connect.status} />
               }
               summary={
-                <TaskSummary locale={locale} snapshot={providers.snapshot} />
+                <>
+                  <TaskSummary locale={locale} snapshot={providers.snapshot} />
+                  <SchedulerSummary locale={locale} />
+                </>
               }
             />
           ) : section === "task-manager" ? (
@@ -221,6 +225,8 @@ export function AppShell() {
             <ConnectPage locale={locale} connect={connect} />
           ) : section === "time-machine" ? (
             <TimeMachinePage locale={locale} />
+          ) : section === "scheduler" ? (
+            <SchedulerPage locale={locale} />
           ) : section === "settings" ? (
             <Settings application={application} />
           ) : (

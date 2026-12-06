@@ -308,6 +308,19 @@ function ToolCard({
   );
 }
 
+const schedulerCopy = {
+  en: {
+    title: "AI Scheduler",
+    modes: { manual: "Manual", automatic: "Automatic", paused: "Paused", unavailable: "Unavailable" },
+    counts: { queued: "Queued", running: "Running", completed: "Completed", failed: "Errors" },
+  },
+  ru: {
+    title: "Планировщик ИИ",
+    modes: { manual: "Ручной режим", automatic: "Автоматический режим", paused: "На паузе", unavailable: "Недоступен" },
+    counts: { queued: "В очереди", running: "Выполняются", completed: "Завершены", failed: "Ошибки" },
+  },
+};
+
 function App() {
   const [locale, setLocale] = useState<Locale>(() => {
     const saved = pref("acc-language");
@@ -329,6 +342,7 @@ function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [kiosk, setKiosk] = useState(false);
   const c = translations[locale];
+  const scheduler = schedulerCopy[locale];
   const expire = useCallback(() => {
     setUsedInvite(true);
     setMode("pair");
@@ -593,6 +607,17 @@ function App() {
                     )}
                   </article>
                 </div>
+                {frame?.scheduler && (
+                  <article className="mobile-card">
+                    <h2>{scheduler.title}</h2>
+                    <p>{present ? scheduler.modes[frame.scheduler.status] : c.stale}</p>
+                    <dl>
+                      {(["queued", "running", "completed", "failed"] as const).map((key) => (
+                        <div key={key}><dt>{scheduler.counts[key]}</dt><dd>{present && frame.scheduler ? number.format(frame.scheduler[key]) : "—"}</dd></div>
+                      ))}
+                    </dl>
+                  </article>
+                )}
                 <h2>{c.tools}</h2>
                 <div className="mobile-grid">
                   {tools.length ? (

@@ -64,3 +64,16 @@ Architect performed the measurements, usability checks and security verification
 ## Stage 7.1 device revocation review
 
 Inspector's primary `gpt-oss-120b` and fallback `qwen3.8-27b` routes returned HTTP 429. Automatic routing through `freellmapi` returned HTTP 502. The router reported no token counts or review output. Architect implemented and tested the revocation changes directly.
+
+## Stage 8 scheduler
+
+Each role made three requests through `freellmapi`. No bridge was exposed. The primary OVH routes reported cooldowns of approximately two hours. Seven requests returned HTTP 429 and five returned HTTP 502. No model output or token count was reported.
+
+| Role | Requested implementation | Routes |
+|---|---|---|
+| Engineer | Transactional SQLite claims, dependencies and recovery tests | `qwen3.8-27b` 429, `qwen3.6-27b` 429, automatic 502 |
+| Designer | Accessible queue, calendar and task editor | `gpt-oss-20b` 429, `mistral-small-3.2-24b` 429, automatic 502 |
+| Integrator | App Server and quota mapping with confirmation boundaries | `qwen3.8-27b` 429, `qwen3.5-397b` 429, automatic 502 |
+| Inspector | Concurrency, checkpoint and executor regression tests | `gpt-oss-120b` 429, `qwen2.5-coder-3b-instruct` 502, automatic 502 |
+
+Architect completed implementation and verification locally.

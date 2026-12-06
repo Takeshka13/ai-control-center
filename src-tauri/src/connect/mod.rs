@@ -5,7 +5,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use crate::{providers::ProviderSnapshot, telemetry::Sample};
+use crate::{providers::ProviderSnapshot, scheduler::Summary, telemetry::Sample};
 use auth::{Access, DeviceView, PendingView, INVITE_TTL};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use feed::Feed;
@@ -119,6 +119,7 @@ struct Inner {
     lifecycle: tokio::sync::Mutex<()>,
     store: Arc<Mutex<Option<Store>>>,
     interval: AtomicU32,
+    scheduler: Mutex<Summary>,
 }
 
 #[derive(Clone)]
@@ -144,6 +145,7 @@ impl Connect {
             lifecycle: tokio::sync::Mutex::new(()),
             store: Arc::new(Mutex::new(store)),
             interval: AtomicU32::new(interval),
+            scheduler: Mutex::new(Summary::default()),
         }))
     }
 
@@ -291,7 +293,10 @@ impl Connect {
             return;
         }
         if let Some(shared) = self.shared() {
-            lock(&shared.feed).publish(
+            let summary = lock(&self.0.scheduler);
+            let mut feed = lock(&shared.feed);
+            feed.scheduler(*summary);
+            feed.publish(
                 system,
                 providers,
                 self.0.interval.load(Ordering::Relaxed),
@@ -303,9 +308,28 @@ impl Connect {
 
     pub fn seed(&self, system: Option<&Sample>, providers: Option<&ProviderSnapshot>) {
         if let Some(shared) = self.shared() {
-            lock(&shared.feed).seed(
+            let summary = lock(&self.0.scheduler);
+            let mut feed = lock(&shared.feed);
+            feed.scheduler(*summary);
+            feed.seed(
                 system,
                 providers,
+                self.0.interval.load(Ordering::Relaxed),
+                now_ms(),
+                &shared.frames,
+            );
+        }
+    }
+
+    pub fn publish_scheduler(&self, summary: Summary) {
+        let mut current = lock(&self.0.scheduler);
+        *current = summary;
+        if let Some(shared) = self.shared() {
+            let mut feed = lock(&shared.feed);
+            feed.scheduler(summary);
+            feed.publish(
+                None,
+                None,
                 self.0.interval.load(Ordering::Relaxed),
                 now_ms(),
                 &shared.frames,

@@ -31,6 +31,7 @@ struct Frame<'a> {
     interval_seconds: u32,
     system: &'a Option<MobileSample>,
     providers: &'a Option<MobileProviders>,
+    scheduler: crate::scheduler::Summary,
     events: &'a VecDeque<MobileEvent>,
 }
 
@@ -41,6 +42,7 @@ pub struct Feed {
     started_at: u64,
     system: Option<MobileSample>,
     providers: Option<MobileProviders>,
+    scheduler: crate::scheduler::Summary,
     states: HashMap<ToolId, (Status, Status)>,
     events: VecDeque<MobileEvent>,
     seen: VecDeque<String>,
@@ -55,10 +57,15 @@ impl Feed {
             next_event: 1,
             system: None,
             providers: None,
+            scheduler: crate::scheduler::Summary::default(),
             states: HashMap::new(),
             events: VecDeque::new(),
             seen: VecDeque::new(),
         }
+    }
+
+    pub fn scheduler(&mut self, summary: crate::scheduler::Summary) {
+        self.scheduler = summary;
     }
 
     pub fn publish(
@@ -105,6 +112,7 @@ impl Feed {
             interval_seconds: interval,
             system: &self.system,
             providers: &self.providers,
+            scheduler: self.scheduler,
             events: &self.events,
         };
         if let Ok(data) = serde_json::to_string(&frame) {

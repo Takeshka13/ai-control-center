@@ -65,6 +65,13 @@ export type Frame = {
     >;
   } | null;
   providers: { schemaVersion: 1; updatedAt: number; tools: Tool[] } | null;
+  scheduler?: {
+    status: "unavailable" | "manual" | "automatic" | "paused";
+    queued: number;
+    running: number;
+    completed: number;
+    failed: number;
+  };
   events: { id: number; at: number; tool: string; kind: string }[];
 };
 
@@ -94,6 +101,12 @@ export function parseFrame(value: unknown): Frame | null {
       !Array.isArray(frame.providers.tools))
   )
     return null;
+  if (frame.scheduler !== undefined && (
+    !frame.scheduler ||
+    !["unavailable", "manual", "automatic", "paused"].includes(frame.scheduler.status) ||
+    [frame.scheduler.queued, frame.scheduler.running, frame.scheduler.completed, frame.scheduler.failed]
+      .some((value) => !Number.isSafeInteger(value) || value < 0)
+  )) return null;
   return frame;
 }
 
