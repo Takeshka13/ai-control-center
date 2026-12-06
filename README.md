@@ -47,6 +47,24 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Capture | Screen context for AI assistants | Planned |
 | AI Extensions | Community-powered extension system | Planned |
 
+## Screenshots
+
+### Dashboard — live system monitoring
+
+[![AI Control Center Dashboard](docs/media/01-dashboard.png)](docs/media/01-dashboard.png)
+
+| AI Task Manager | AI Connect |
+|:---:|:---:|
+| [![AI Task Manager](docs/media/02-task-manager.png)](docs/media/02-task-manager.png) | [![AI Connect](docs/media/03-ai-connect.png)](docs/media/03-ai-connect.png) |
+| Monitor AI tools and recorded sessions | Set up local phone monitoring |
+
+| AI TimeMachine | Appearance |
+|:---:|:---:|
+| [![AI TimeMachine](docs/media/04-time-machine.png)](docs/media/04-time-machine.png) | [![Theme collection](docs/media/05-themes.png)](docs/media/05-themes.png) |
+| Configure project checkpoints | Choose from 14 appearance options |
+
+*Actual Windows v0.1.0 screenshots. Select an image to view it at full size.*
+
 ## Dashboard
 
 Monitor your computer in real time.

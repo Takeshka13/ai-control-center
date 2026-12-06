@@ -44,6 +44,24 @@ AI Control Center — бесплатное приложение с открыт�
 | AI Capture | Передача экранного контекста ИИ | Запланирован |
 | AI Extensions | Расширения сообщества | Запланирован |
 
+## Скриншоты
+
+### Dashboard — системный мониторинг в реальном времени
+
+[![Главный экран AI Control Center](docs/media/01-dashboard.png)](docs/media/01-dashboard.png)
+
+| AI Task Manager | AI Connect |
+|:---:|:---:|
+| [![AI Task Manager](docs/media/02-task-manager.png)](docs/media/02-task-manager.png) | [![AI Connect](docs/media/03-ai-connect.png)](docs/media/03-ai-connect.png) |
+| Мониторинг ИИ-инструментов и сессий | Настройка подключения телефона |
+
+| AI TimeMachine | Оформление |
+|:---:|:---:|
+| [![AI TimeMachine](docs/media/04-time-machine.png)](docs/media/04-time-machine.png) | [![Коллекция тем](docs/media/05-themes.png)](docs/media/05-themes.png) |
+| Настройка контрольных точек проекта | 14 вариантов оформления |
+
+*Реальные скриншоты Windows-версии v0.1.0. Нажмите на изображение, чтобы открыть его в полном размере.*
+
 ## Dashboard
 
 Системные показатели в реальном времени, графики загрузки CPU и RAM за последнюю минуту, сведения об оборудовании и дисках, настраиваемый интервал обновления. Доступность метрик зависит от оборудования.
