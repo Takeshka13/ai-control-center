@@ -1,0 +1,279 @@
+use ai_control_center::timemachine::{Activity, Progress, Timeline};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    sync::{
+        mpsc::{self, SyncSender},
+        Arc, Mutex,
+    },
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const EVENT: &str = "acc://timeline/progress";
+
+#[derive(Clone)]
+pub struct Machine {
+    timeline: Arc<Mutex<Option<Timeline>>>,
+    observations: SyncSender<Activity>,
+}
+
+impl Machine {
+    pub fn new(app: AppHandle, path: Option<PathBuf>) -> Self {
+        let timeline = Arc::new(Mutex::new(None));
+        let store = timeline.clone();
+        let (observations, receiver) = mpsc::sync_channel(8);
+        let _ = std::thread::Builder::new()
+            .name("timeline".into())
+            .spawn(move || {
+                if let Some(path) = path {
+                    match Timeline::open(&path) {
+                        Ok(timeline) => {
+                            if let Ok(mut slot) = store.lock() {
+                                *slot = Some(timeline);
+                            }
+                        }
+                        Err(error) => {
+                            let _ = app.emit_to(
+                                "main",
+                                EVENT,
+                                json!({"phase":"unavailable","error":error.code()}),
+                            );
+                        }
+                    }
+                }
+                while let Ok(event) = receiver.recv() {
+                    let Ok(mut slot) = store.lock() else {
+                        break;
+                    };
+                    let Some(timeline) = slot.as_mut() else {
+                        break;
+                    };
+                    let result = timeline.observe(event, &|report| publish(&app, report));
+                    drop(slot);
+                    if matches!(result, Ok(true)) || result.is_err() {
+                        finish(&app, result.as_ref().err().map(|error| error.code()));
+                    }
+                }
+            });
+        Self {
+            timeline,
+            observations,
+        }
+    }
+
+    pub fn observe(&self, events: impl Iterator<Item = Activity>) {
+        for event in events.take(8) {
+            let _ = self.observations.try_send(event);
+        }
+    }
+}
+
+fn publish(app: &AppHandle, progress: Progress<'_>) {
+    let _ = app.emit_to("main", EVENT, &progress);
+}
+
+fn finish(app: &AppHandle, error: Option<&str>) {
+    let _ = app.emit_to("main", EVENT, json!({ "phase": "done", "error": error }));
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Action {
+    Projects,
+    Settings {
+        project: String,
+        exclusions: String,
+        automatic: bool,
+    },
+    History {
+        project: String,
+    },
+    Capture {
+        project: String,
+        name: String,
+        description: String,
+    },
+    Compare {
+        project: String,
+        left: String,
+        right: Option<String>,
+    },
+    Text {
+        project: String,
+        left: String,
+        right: Option<String>,
+        path: String,
+    },
+    Preview {
+        project: String,
+        checkpoint: String,
+        selected: Option<Vec<String>>,
+        remove: bool,
+    },
+    Restore {
+        token: String,
+        confirm: bool,
+        remove_confirmed: bool,
+    },
+    Recoveries {
+        project: String,
+    },
+    Rollback {
+        project: String,
+        recovery: String,
+        confirm: bool,
+    },
+    Delete {
+        project: String,
+        checkpoint: String,
+        confirm: bool,
+    },
+}
+
+fn value<T: Serialize>(
+    result: ai_control_center::timemachine::Result<T>,
+) -> Result<Value, &'static str> {
+    serde_json::to_value(result.map_err(|error| error.code())?).map_err(|_| "internal")
+}
+
+#[tauri::command]
+pub async fn time_machine(
+    app: AppHandle,
+    state: State<'_, Machine>,
+    action: Action,
+) -> Result<Value, &'static str> {
+    let store = state.timeline.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut slot = store.lock().map_err(|_| "unavailable")?;
+        let timeline = slot.as_mut().ok_or("unavailable")?;
+        let progress = |report: Progress<'_>| publish(&app, report);
+        let long = matches!(&action, Action::Capture { .. } | Action::Restore { .. });
+        let result = match action {
+            Action::Projects => value(timeline.projects()),
+            Action::Settings {
+                project,
+                exclusions,
+                automatic,
+            } => value(timeline.settings(&project, &exclusions, automatic)),
+            Action::History { project } => value(timeline.history(&project)),
+            Action::Capture {
+                project,
+                name,
+                description,
+            } => value(timeline.capture(&project, &name, &description, &progress)),
+            Action::Compare {
+                project,
+                left,
+                right,
+            } => value(timeline.compare(&project, &left, right.as_deref())),
+            Action::Text {
+                project,
+                left,
+                right,
+                path,
+            } => value(timeline.text(&project, &left, right.as_deref(), &path)),
+            Action::Preview {
+                project,
+                checkpoint,
+                selected,
+                remove,
+            } => value(timeline.prepare(&project, &checkpoint, selected.as_deref(), remove)),
+            Action::Restore {
+                token,
+                confirm,
+                remove_confirmed,
+            } => value(timeline.restore(&token, confirm, remove_confirmed, &progress)),
+            Action::Recoveries { project } => value(timeline.recoveries(&project)),
+            Action::Rollback {
+                project,
+                recovery,
+                confirm,
+            } => value(timeline.rollback(&project, &recovery, confirm)),
+            Action::Delete {
+                project,
+                checkpoint,
+                confirm: true,
+            } => value(timeline.delete(&project, &checkpoint)),
+            Action::Delete { confirm: false, .. } => Err("confirmation_required"),
+        };
+        drop(slot);
+        if long {
+            finish(&app, result.as_ref().err().copied());
+        }
+        result
+    })
+    .await
+    .map_err(|_| "internal")?
+}
+
+#[tauri::command]
+pub async fn timeline_pick_folder(
+    app: AppHandle,
+    state: State<'_, Machine>,
+) -> Result<Value, &'static str> {
+    let store = state.timeline.clone();
+    #[cfg(windows)]
+    let owner = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map_or(0, |hwnd| hwnd.0 as isize);
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = app;
+        0
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = pick(owner)? else {
+            return Ok(Value::Null);
+        };
+        let mut slot = store.lock().map_err(|_| "unavailable")?;
+        value(slot.as_mut().ok_or("unavailable")?.add(&path))
+    })
+    .await
+    .map_err(|_| "internal")?
+}
+
+#[cfg(windows)]
+fn pick(owner: isize) -> Result<Option<PathBuf>, &'static str> {
+    use windows::Win32::{
+        Foundation::HWND,
+        System::Com::{
+            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED,
+        },
+        UI::Shell::{
+            FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+            FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+        },
+    };
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .map_err(|_| "folder_dialog")?;
+        let result = (|| {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetOptions(
+                dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST,
+            )?;
+            if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
+                if error.code().0 as u32 == 0x8007_04c7 {
+                    return Ok(None);
+                }
+                return Err(error);
+            }
+            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let utf16 = path.to_string();
+            CoTaskMemFree(Some(path.0.cast()));
+            Ok(Some(PathBuf::from(utf16?)))
+        })();
+        CoUninitialize();
+        result.map_err(|_: windows::core::Error| "folder_dialog")
+    }
+}
+
+#[cfg(not(windows))]
+fn pick(_: isize) -> Result<Option<PathBuf>, &'static str> {
+    Err("windows_only")
+}

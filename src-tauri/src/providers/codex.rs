@@ -344,6 +344,7 @@ struct UsageRecord<'a> {
 struct Context<'a> {
     model: Option<&'a str>,
     turn_id: Option<&'a str>,
+    cwd: Option<Cow<'a, str>>,
 }
 
 impl Records {
@@ -364,6 +365,7 @@ impl Records {
                             previous.parent_id = session.parent_id.or(previous.parent_id.take());
                             previous.role = session.role.or(previous.role.take());
                             previous.project = session.project.or(previous.project.take());
+                            previous.cwd = session.cwd.or(previous.cwd.take());
                             previous.engine_version =
                                 session.engine_version.or(previous.engine_version.take());
                             previous.tool = session.tool.or(previous.tool);
@@ -389,6 +391,14 @@ impl Records {
                     if session.task.id.as_deref() == Some(turn) && at >= session.updated_at {
                         if let Some(model) = context.model.and_then(identifier) {
                             session.model = Some(model);
+                        }
+                        if let Some(cwd) = context
+                            .cwd
+                            .as_deref()
+                            .map(PathBuf::from)
+                            .filter(|path| path.is_absolute())
+                        {
+                            session.task.cwd = Some(cwd);
                         }
                     }
                 }
@@ -453,6 +463,7 @@ impl Records {
                     };
                 }
                 session.task.status = Status::Active;
+                session.task.cwd = session.task.cwd.take().or_else(|| session.cwd.clone());
                 session.task.started_at = Some(event.started_at.map(epoch_ms).unwrap_or(at));
             }
             "task_complete" | "turn_completed" | "turn_aborted" | "task_failed" => {
@@ -492,6 +503,7 @@ impl Records {
                     _ => None,
                 };
                 session.task.ended_at = Some(event.completed_at.map(epoch_ms).unwrap_or(at));
+                session.task.checkpoint_finished = event.turn_id.is_some();
                 session.task.started_at =
                     event.started_at.map(epoch_ms).or(session.task.started_at);
                 session.task.duration_ms = event.duration_ms.or_else(|| {
@@ -610,6 +622,11 @@ fn read_session(meta: Meta<'_>, at: Option<u64>) -> Option<Session> {
         role,
         model: None,
         project: meta.cwd.as_deref().and_then(project_name),
+        cwd: meta
+            .cwd
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute()),
         engine_version: meta.cli_version.and_then(identifier),
         current: false,
         tool,

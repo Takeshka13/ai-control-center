@@ -2,7 +2,7 @@
 
 ## Desktop application
 
-React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
+React renders the localized application shell in the Tauri WebView. Vite builds the desktop and mobile frontends. A collapsible sidebar uses hash links, preserves native keyboard activation and focuses the page heading when a route changes. Dashboard, AI Task Manager, AI TimeMachine, AI Connect and Settings have functional routes. The remaining routes share a development placeholder.
 
 The theme collection in `src/themes` shares semantic CSS tokens across desktop and AI Connect. Original is the original dark setting. Light and system-following settings remain available. Tailwind utilities, controls, navigation, previews and charts consume the shared tokens. The mobile browser saves its choice independently in local storage. Container queries adapt the dashboard to the workspace width. Rust owns application state, commands and desktop events.
 
@@ -45,3 +45,7 @@ The Windows GPU adapter matches DXGI adapter LUIDs to Windows performance counte
 The existing monitor publishes its completed system and provider samples to the AI Connect service while the LAN listener is running. The server combines the versioned privacy projections into one immutable schema-1 frame. A Tokio watch channel holds the latest encoded frame, so all clients share one source and slow streams can skip readings. Each server run has a new instance identifier and its own monotonic revision. The bounded event history contains evidence from provider transitions and reported lifecycle events for that run.
 
 The local server binds one selected IPv4 address and embeds a separate Vite bundle for smartphones. Axum serves pairing and snapshots over HTTP, and SSE carries an initial frame, subsequent revisions and heartbeats. SQLite holds the preferred interface and port plus device metadata. Invitations and authorization are transient and stay in Rust memory as digests. Native exit stops the listener and drains the connection tasks. [AI Connect design and threat model](AI_CONNECT.md)
+
+## AI TimeMachine
+
+The desktop registers local Windows folders and stores checkpoint metadata in a separate SQLite database and file bytes in a SHA-256 object store under the Tauri application data directory. A single writer serializes checkpoint and restore work. The monitor can publish recent local Codex activity to a bounded queue. Project paths used for matching stay inside Rust. [Protection scope and recovery](AI_TIMEMACHINE.md)

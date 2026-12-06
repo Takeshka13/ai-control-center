@@ -2,6 +2,7 @@
 
 mod settings;
 mod state;
+mod timeline_commands;
 
 use ai_control_center::connect::{self, Connect, ConnectStatus, Network, Pairing};
 use ai_control_center::providers::{ProviderCache, ProviderScan, ProviderSnapshot, PROVIDER_EVENT};
@@ -10,6 +11,7 @@ use settings::{Change, Locale, SettingsStore};
 use state::{AppState, Snapshot, SNAPSHOT_EVENT};
 use std::{sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use timeline_commands::{time_machine, timeline_pick_folder, Machine};
 
 #[tauri::command]
 async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, &'static str> {
@@ -134,7 +136,12 @@ fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::E
 }
 
 fn main() {
-    tauri::Builder::default()
+    #[cfg(all(windows, not(debug_assertions)))]
+    if !webview2_available() {
+        startup_failure(&"Microsoft Edge WebView2 Runtime is unavailable");
+    }
+
+    let app = tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
             let store = open_settings(&handle)
@@ -149,6 +156,15 @@ fn main() {
                 .map(|directory| directory.join("ai-connect.sqlite3"));
             let connect = Connect::new(connect_path.as_deref(), interval);
             let connect_feed = connect.clone();
+            let machine = Machine::new(
+                handle.clone(),
+                handle
+                    .path()
+                    .app_local_data_dir()
+                    .ok()
+                    .map(|path| path.join("time-machine")),
+            );
+            let machine_feed = machine.clone();
             let cache = ProviderCache::default();
             let mut providers = ProviderScan::new(cache.clone());
             let monitor = Monitor::start(
@@ -166,6 +182,7 @@ fn main() {
                         provider_update.as_deref(),
                     );
                     if let Some(snapshot) = provider_update {
+                        machine_feed.observe(snapshot.checkpoint_activity());
                         if let Err(error) = handle.emit_to("main", PROVIDER_EVENT, snapshot) {
                             eprintln!("Failed to deliver {PROVIDER_EVENT}: {error}");
                         }
@@ -176,6 +193,7 @@ fn main() {
             app.manage(state);
             app.manage(monitor);
             app.manage(connect);
+            app.manage(machine);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -191,15 +209,79 @@ fn main() {
             stop_connect,
             create_pairing,
             decide_pairing,
-            revoke_connect
+            revoke_connect,
+            time_machine,
+            timeline_pick_folder
         ])
-        .build(tauri::generate_context!())
-        .expect("failed to build AI Control Center")
-        .run(|app, event| {
-            if matches!(event, RunEvent::Exit) {
-                app.state::<Monitor>().stop();
-                let connect = app.state::<Connect>();
-                tauri::async_runtime::block_on(connect.stop());
-            }
-        });
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => startup_failure(&error),
+    };
+    app.run(|app, event| {
+        if matches!(event, RunEvent::Exit) {
+            app.state::<Monitor>().stop();
+            let connect = app.state::<Connect>();
+            tauri::async_runtime::block_on(connect.stop());
+        }
+    });
+}
+
+fn startup_failure(error: &impl std::fmt::Display) -> ! {
+    eprintln!("Could not start AI Control Center: {error}");
+    #[cfg(all(windows, not(debug_assertions)))]
+    startup_message();
+    std::process::exit(1);
+}
+
+#[cfg(all(windows, not(debug_assertions)))]
+fn webview2_available() -> bool {
+    use std::{os::windows::ffi::OsStrExt, path::PathBuf};
+    use webview2_com_sys::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+    use windows::{
+        core::{PCWSTR, PWSTR},
+        Win32::System::Com::CoTaskMemFree,
+    };
+    let fixed =
+        std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER").filter(|path| !path.is_empty());
+    let folder = if let Some(path) = fixed {
+        let path = PathBuf::from(path);
+        if !path.join("msedgewebview2.exe").is_file() {
+            return false;
+        }
+        Some(
+            path.as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        None
+    };
+    let mut version = PWSTR::null();
+    unsafe {
+        let result = GetAvailableCoreWebView2BrowserVersionString(
+            PCWSTR(
+                folder
+                    .as_ref()
+                    .map_or(std::ptr::null(), |value| value.as_ptr()),
+            ),
+            &mut version,
+        );
+        let available = result.is_ok() && !version.0.is_null();
+        CoTaskMemFree(Some(version.0.cast()));
+        available
+    }
+}
+
+#[cfg(all(windows, not(debug_assertions)))]
+fn startup_message() {
+    use windows::{
+        core::w,
+        Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+    };
+    unsafe {
+        MessageBoxW(None, w!("Could not open AI Control Center. Install or repair Microsoft Edge WebView2 Runtime, then try again.\n\nНе удалось открыть AI Control Center. Установите или восстановите Microsoft Edge WebView2 Runtime и повторите попытку."),
+            w!("AI Control Center"), MB_OK | MB_ICONERROR);
+    }
 }

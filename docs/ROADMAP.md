@@ -4,7 +4,7 @@
 |---|---|
 | Dashboard | Live Windows resource readings, 60-second CPU and RAM charts, and status summaries for AI tools and AI Connect. |
 | AI Task Manager | Passive tool discovery, Codex session and task metadata, resources and observed usage. |
-| AI TimeMachine | Inspect prior activity and recover supported state. |
+| AI TimeMachine | Local checkpoints, file comparisons, protective snapshots and journaled restore. Optional checkpoints on observed Codex activity. |
 | AI Scheduler | Schedule and manage recurring AI jobs. |
 | AI Passport | Record model, agent and provider capabilities. |
 | AI Doctor | Diagnose configuration, connectivity and resource issues. |
@@ -20,5 +20,6 @@
 3. Implemented the application shell, design tokens, Settings, telemetry charts and navigation placeholders.
 4. Implemented the passive AI Task Manager, Codex rollout observation, provider adapters and restricted mobile provider telemetry.
 5. Implemented AI Connect pairing, read-only browser monitoring, and a mobile app shell prepared for secure-context installation.
-6. Add model and agent inventory workflows and scheduling. Extend AI Connect with trusted HTTPS and notifications.
-7. Add remaining modules and test Linux and macOS portability. Scope remote actions for encrypted connections with explicit permissions and auditing.
+6. Implement AI TimeMachine and verify safe restoration on Windows.
+7. Add model and agent inventory workflows and scheduling. Extend AI Connect with trusted HTTPS and notifications.
+8. Add remaining modules and test Linux and macOS portability. Scope remote actions for encrypted connections with explicit permissions and auditing.

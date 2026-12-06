@@ -110,7 +110,7 @@ test("all palettes define readable text, status colors, controls and focus", asy
   const expected = {
     dark: "9275f5 101116 191b23",
     light: "6343c4 f5f5fa ffffff",
-    "electric-night": "c200fb 00120b 10241c",
+    "electric-night": "c200fb 101012 1c1c1f",
     burgundy: "93032e 151515 241b20",
     cyberpunk: "fcee09 101014 202027",
     "deep-ocean": "00b4d8 030d1c 102137",

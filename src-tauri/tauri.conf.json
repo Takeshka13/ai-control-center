@@ -27,6 +27,11 @@
   },
   "bundle": {
     "active": true,
+    "targets": ["nsis", "msi"],
+    "licenseFile": "../LICENSE",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
+    },
     "icon": ["icons/icon.ico", "icons/icon.png"]
   }
 }

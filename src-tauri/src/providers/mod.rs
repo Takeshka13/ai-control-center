@@ -117,6 +117,10 @@ pub struct Limits {
 pub struct Task {
     #[serde(skip)]
     id: Option<String>,
+    #[serde(skip)]
+    cwd: Option<PathBuf>,
+    #[serde(skip)]
+    checkpoint_finished: bool,
     status: Status,
     started_at: Option<u64>,
     ended_at: Option<u64>,
@@ -133,6 +137,8 @@ pub struct Session {
     role: Option<String>,
     model: Option<String>,
     project: Option<String>,
+    #[serde(skip)]
+    cwd: Option<PathBuf>,
     engine_version: Option<String>,
     current: bool,
     updated_at: u64,
@@ -358,6 +364,36 @@ const ADAPTERS: &[&dyn Adapter] = &[
 ];
 
 impl ProviderSnapshot {
+    pub fn checkpoint_activity(&self) -> impl Iterator<Item = crate::timemachine::Activity> + '_ {
+        self.tools
+            .iter()
+            .filter(|tool| matches!(tool.id, ToolId::CodexCli | ToolId::CodexVscode))
+            .flat_map(|tool| tool.sessions.iter().flatten())
+            .filter_map(|session| {
+                let task = &session.task;
+                let cwd = task.cwd.as_ref()?;
+                let turn = task.id.as_ref()?;
+                let (finished, at) = task
+                    .ended_at
+                    .filter(|_| task.checkpoint_finished)
+                    .map(|at| (true, at))
+                    .or_else(|| {
+                        (task.status == Status::Active && session.current)
+                            .then_some((false, task.started_at?))
+                    })?;
+                if self.updated_at.saturating_sub(at) > 60_000 {
+                    return None;
+                }
+                Some(crate::timemachine::Activity {
+                    cwd: cwd.clone(),
+                    session: session.id.clone(),
+                    turn: turn.clone(),
+                    at,
+                    finished,
+                })
+            })
+    }
+
     pub fn for_mobile(&self) -> MobileProviders {
         MobileProviders {
             schema_version: 1,
@@ -686,6 +722,7 @@ mod tests {
                 role: Some("private role".into()),
                 model: Some("private model".into()),
                 project: Some("private project".into()),
+                cwd: None,
                 engine_version: None,
                 current: true,
                 updated_at: 4,

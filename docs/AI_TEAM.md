@@ -36,3 +36,27 @@ The Designer review of the compact dashboard layout (`gpt-oss-20b`) returned HTT
 ## Stage 4 provider monitoring
 
 Architect validated the installed tooling and rollout schema directly. The FreeLLMAPI MCP health, usage and quota diagnostics were read-only. The application uses FreeLLMAPI call results and usage reports already recorded by Codex. An MCP inference call and a Codex child session have separate records.
+
+## Stage 6 delegation
+
+Ten consultation requests produced five HTTP 429 errors and five model responses. Reported usage was 683 input and 2,738 output tokens, including reasoning. The available MCP route was `freellmapi`.
+
+| Role | Routing and result | Applied |
+|---|---|---|
+| Engineer | `qwen3.8-27b` rate-limited. `qwen3.6-27b` returned a partial analysis. Automatic routing reached Meta Llama 3.3 70B and returned a deduplication test. | Verified that deleting one manifest preserves an object referenced by another. |
+| Designer | `gpt-oss-20b` and `mistral-small-3.2-24b` rate-limited. Automatic routing returned a partial skeleton from Llama 3.2 3B. | Used the staged preview and separate deletion confirmation concept. Implemented the controls with project components. |
+| Integrator | `qwen3.8-27b` and `qwen3.5-397b` rate-limited. Automatic routing reached a safety classifier without an implementation. | Integrated and tested directly. |
+| Inspector | `gpt-oss-120b` returned a partial defensive review. | Verified the same opened file before rename and committed the journal before mutation. |
+
+## Stage 7.0 release audit
+
+Each role tried its primary model, its alternative and automatic routing through `freellmapi`. The bridge was unavailable. Eight calls returned HTTP 429 with provider cooldowns of about four hours. Inspector's automatic route returned HTTP 502. Three automatic routes reported 464 input and 1,711 output tokens in total.
+
+| Role | Automatic route |
+|---|---|
+| Engineer | Qwen3Guard‑Gen‑0.6B returned a classification. |
+| Designer | Qwen3.5‑9B exhausted its output allowance in reasoning. |
+| Integrator | Qwen2.5‑VL‑72B‑Instruct returned a partial installer draft. |
+| Inspector | The router exhausted upstream routes. |
+
+Architect performed the measurements, usability checks and security verification directly. The installer uses Tauri's built-in WiX and NSIS templates.

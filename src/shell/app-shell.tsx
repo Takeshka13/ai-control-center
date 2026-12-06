@@ -29,6 +29,7 @@ import {
 import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
 import { Settings } from "@/modules/settings/settings";
+import { TimeMachinePage } from "@/modules/timeline/timeline";
 import { TaskManager, TaskSummary } from "@/modules/tasks/task-manager";
 import { useApplication } from "@/state/use-application";
 import { useTelemetry } from "@/state/use-telemetry";
@@ -214,6 +215,8 @@ export function AppShell() {
             <TaskManager locale={locale} feed={providers} />
           ) : section === "connect" ? (
             <ConnectPage locale={locale} connect={connect} />
+          ) : section === "time-machine" ? (
+            <TimeMachinePage locale={locale} />
           ) : section === "settings" ? (
             <Settings application={application} />
           ) : (

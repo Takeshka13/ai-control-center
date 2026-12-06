@@ -2,13 +2,23 @@
 
 **PowerToys for the AI Era.**
 
+[Русский](README.ru.md)
+
 A Windows-first desktop control center for AI models, agents and system resources. The English/Russian shell has collapsible navigation, a Dashboard with live system readings and 60-second CPU and RAM charts, and a Settings page. Language, theme and refresh interval are saved locally.
 
 AI Task Manager passively detects local tools and reads supported Codex session metadata. It distinguishes running processes from recorded task activity and shows available token usage, quota windows, and agent relationships. [Provider adapters](docs/PROVIDER_ADAPTERS.md)
 
 AI Connect pairs a phone over the local network for read-only monitoring of PC metrics and observed AI activity. The experimental HTTP server is off until you choose an interface and accept the unencrypted transport. [Android setup and security](docs/AI_CONNECT.md)
 
-## Run on Windows
+AI TimeMachine keeps local checkpoints for Windows projects with or without Git. Compare files or preview a restore with an automatic safety checkpoint. [Protection scope and recovery](docs/AI_TIMEMACHINE.md)
+
+## Install on Windows
+
+The v0.1.0 release candidate targets Windows 10 and 11 x64. Use the NSIS installer for normal installation, the MSI for Windows Installer workflows, or the standalone EXE on a PC with WebView2 Runtime. Release binaries use embedded assets. [Installation, signing and known limitations](docs/INSTALLATION.md)
+
+The Dashboard, AI Task Manager, AI Connect, AI TimeMachine and Settings are available. Scheduling, agent inventories, recovery notifications and remote actions are planned. [Roadmap](docs/ROADMAP.md)
+
+## Develop on Windows
 
 Install Node.js 22.13+ (22.x, 24.x or 26.x), the stable Rust MSVC toolchain with `rustfmt` and `clippy`, the Visual Studio C++ x64 toolchain, Windows SDK and WebView2 Runtime. Reopen your terminal after installing Rust so it sees Cargo on `PATH`.
 
@@ -34,7 +44,9 @@ npm run tauri info
 ```
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security](SECURITY.md)
 - [AI team and model checks](docs/AI_TEAM.md)
 - [Contributor and agent instructions](AGENTS.md)
 - [MIT license](LICENSE)
