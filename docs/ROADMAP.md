@@ -23,4 +23,5 @@
 6. Implement AI TimeMachine and verify safe restoration on Windows.
 7. Prepared v0.1.0 release candidate, integrated the official branding and corrected mobile device revocation.
 8. Added AI Scheduler and the persistent queue for v0.2.0 development.
+   - 8.2 adds Windows background operation, notification history, night scheduling and reporting. Authenticated real Codex completion remains a release gate.
 9. Add model and agent inventory workflows. Extend AI Connect with trusted HTTPS and notifications, add remaining modules and test Linux and macOS portability.

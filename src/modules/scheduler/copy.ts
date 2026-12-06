@@ -18,7 +18,7 @@ export const schedulerCopy = {
     unavailable: "Codex executable unavailable. Saving tasks is still possible.",
     note: "Runs only while this app is open. Codex uses a separate read-only session. Approval requests stop the run and must be handled outside Scheduler.",
     session: "Session", savedCheckpoint: "Checkpoint", result: "Result", until: "End",
-    modes: { unavailable: "Unavailable", manual: "Manual", automatic: "Automatic", paused: "Paused" },
+    modes: { unavailable: "Unavailable", manual: "Manual", automatic: "Automatic", night: "Night automation window", paused: "Paused" },
     totals: { queued: "Queued", running: "Running", completed: "Completed", failed: "Errors" },
     statuses: { draft: "Draft", queued: "Queued", scheduled: "Scheduled", waitingForQuota: "Waiting for quota", running: "Running", paused: "Paused", completed: "Completed", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted", requiresConfirmation: "Requires confirmation" },
     errors: {
@@ -53,7 +53,7 @@ export const schedulerCopy = {
     unavailable: "Исполняемый файл Codex недоступен. Задания можно сохранять.",
     note: "Очередь работает, пока приложение открыто. Codex использует отдельную сессию в режиме чтения. Запрос подтверждения останавливает запуск. Обработайте его вне планировщика.",
     session: "Сессия", savedCheckpoint: "Контрольная точка", result: "Результат", until: "Завершение",
-    modes: { unavailable: "Недоступен", manual: "Ручной режим", automatic: "Автоматический режим", paused: "На паузе" },
+    modes: { unavailable: "Недоступен", manual: "Ручной режим", automatic: "Автоматический режим", night: "Окно ночной автоматизации", paused: "На паузе" },
     totals: { queued: "В очереди", running: "Выполняются", completed: "Завершены", failed: "Ошибки" },
     statuses: { draft: "Черновик", queued: "В очереди", scheduled: "Запланировано", waitingForQuota: "Ожидание квоты", running: "Выполняется", paused: "На паузе", completed: "Завершено", failed: "Ошибка", cancelled: "Отменено", interrupted: "Прервано", requiresConfirmation: "Требуется подтверждение" },
     errors: {

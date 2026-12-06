@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/bytes";
 import { Activity, RefreshCw, Workflow } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -55,9 +56,7 @@ function formatting(locale: Locale) {
         ? copy.unknownData
         : date.format(value),
     memory: (value: number | null | undefined) =>
-      value == null
-        ? copy.unknownData
-        : `${number.format(value / 1024 ** 2)} ${locale === "ru" ? "МиБ" : "MiB"}`,
+      value == null ? copy.unknownData : formatBytes(value, locale),
     duration: (value: number | null | undefined) =>
       value == null
         ? copy.unknownData
@@ -625,6 +624,11 @@ export function TaskSummary({
   const copy = taskMessages[locale];
   const format = formatters[locale];
   const tools = snapshot?.tools;
+  const sessions = tools?.flatMap((tool) => tool.sessions ?? []);
+  const latestQuota = sessions?.reduce<Session["limits"]>((latest, session) => {
+    const reading = session.limits;
+    return reading && (!latest || reading.observedAt > latest.observedAt) ? reading : latest;
+  }, null);
   return (
     <Panel className="task-summary" aria-labelledby="task-summary">
       <h2 id="task-summary" className="panel-title">
@@ -649,12 +653,18 @@ export function TaskSummary({
           </dd>
         </div>
         <div>
-          <dt>{copy.active}</dt>
+          <dt>{locale === "ru" ? "Активные сессии" : "Active AI sessions"}</dt>
           <dd>
             {format.number(
-              tools?.filter((tool) => tool.taskStatus === "active").length,
+              sessions && new Set(sessions.filter((session) => session.task.status === "active").map((session) => session.id)).size,
             )}
           </dd>
+        </div>
+        <div>
+          <dt>{locale === "ru" ? "Наблюдаемая квота Codex" : "Observed Codex quota"}</dt>
+          <dd>{latestQuota ? [latestQuota.primary,latestQuota.secondary].filter((item) => item?.usedPercent != null)
+            .map((item) => format.percent(item?.usedPercent)).join(" / ") || copy.unknownData : copy.unknownData}</dd>
+          {latestQuota && <dt>{format.time(latestQuota.observedAt)}</dt>}
         </div>
       </dl>
       <a href="#/task-manager">{copy.open}</a>

@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0 (unreleased)
+
+- Added the persistent AI Scheduler queue, calendar, managed read-only Codex sessions and TimeMachine preparation.
+- Added the Windows tray, single-instance window restoration, per-user sign-in startup and opt-in background operation.
+- Added notification history, Windows delivery preferences, quiet hours and read-only mobile event summaries.
+- Added opt-in night scheduling, bounded retries and Markdown morning reports.
+- Standardized memory and file-size displays on localized decimal units.
+
+## 0.1.0-rc.1
 
 - Added the Dashboard, Windows resource monitoring, English and Russian UI, and persistent SQLite settings.
 - Added passive AI tool discovery and Codex session, task, token and quota views.

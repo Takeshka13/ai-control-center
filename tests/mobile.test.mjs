@@ -59,6 +59,13 @@ test("the optional scheduler projection accepts only known modes and nonnegative
   assert.equal(parseFrame(frame)?.scheduler, undefined);
 });
 
+test("the mobile notification feed accepts bounded generic events", () => {
+  const notices = [{ id: 1, at: 2400, kind: "completed" }];
+  assert.equal(parseFrame({ ...frame, notices })?.notices, notices);
+  assert.equal(parseFrame({ ...frame, notices: [{ id: 1, at: 2400, kind: "phoneConnected" }] }), null);
+  assert.equal(parseFrame({ ...frame, notices: Array(17).fill(notices[0]) }), null);
+});
+
 test("SSE parser receives split samples and heartbeat and rejects oversized messages", async () => {
   const encoder = new TextEncoder();
   function source(...pieces) {

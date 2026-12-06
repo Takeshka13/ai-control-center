@@ -189,6 +189,10 @@ async fn claim(State(shared): State<Arc<Shared>>, Json(body): Json<ClaimRequest>
             access.revoke(&device.id);
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
+        drop(access);
+        if let Some(notify) = shared.notifier.read().ok().and_then(|slot| slot.clone()) {
+            notify(crate::notices::Kind::PhoneConnected, device.id, None);
+        }
         let cookie = format!("acc_session={token}; Path=/api; HttpOnly; SameSite=Strict");
         HeaderValue::from_str(&cookie).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     })

@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/bytes";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -60,6 +61,26 @@ type Copy = (typeof timelineCopy)[Locale];
 
 const request = <T,>(op: string, args: Record<string, unknown> = {}) =>
   invoke<T>("time_machine", { action: { op, ...args } });
+
+export function ProtectionSummary({ locale }: { locale: "en" | "ru" }) {
+  const [projects, setProjects] = useState<Project[]>();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => { void request<Project[]>("projects").then((result) => {
+      if (active) setProjects(result);
+    }).catch(() => undefined); };
+    refresh();
+    const subscription = listen("acc://timeline/progress", ({ payload }) => {
+      if ((payload as Progress).phase === "done") refresh();
+    });
+    return () => { active = false; void subscription.then((unlisten) => unlisten()).catch(() => undefined); };
+  }, []);
+  const ru = locale === "ru";
+  return <Panel className="scheduler-panel">
+    <h2><a href="#/time-machine">{ru ? "Защита проектов" : "Project protection"}</a></h2>
+    {projects ? <p>{ru ? "Доступно" : "Available"} {projects.filter((project) => project.available).length} / {projects.length} · {ru ? "Контрольные точки" : "Checkpoints"} {projects.reduce((count, item) => count + item.checkpoints, 0)}</p> : <p>—</p>}
+  </Panel>;
+}
 const button = "px-3 py-2";
 const field =
   "w-full rounded-md border border-[var(--ds-control-border)] bg-background px-2 py-2";
@@ -177,7 +198,7 @@ function ProjectTimeline({
     diff?.files.filter((item) => filter === "all" || item.status === filter) ??
     [];
   const info = (item: FileInfo | null) =>
-    item ? `${item.size.toLocaleString(locale)} B · ${item.hash}` : "—";
+    item ? `${formatBytes(item.size, locale)} · ${item.hash}` : "—";
 
   useEffect(() => {
     let active = true;
@@ -257,7 +278,7 @@ function ProjectTimeline({
             {c.history} {project.checkpoints}
           </span>
           <span>
-            {c.storage} {project.uniqueBytes.toLocaleString(locale)} B
+            {c.storage} {formatBytes(project.uniqueBytes, locale)}
           </span>
         </div>
         <p className="panel-note">{c.defaultRules}</p>
@@ -357,6 +378,14 @@ function ProjectTimeline({
           <p className="panel-note">{c.empty}</p>
         ) : (
           <>
+            <ol className="grid gap-1">
+              {history.slice(0, 5).map((item) => <li key={item.id}>
+                <Button type="button" variant="ghost" aria-pressed={left === item.id} className="w-full justify-between px-2 py-1 text-start" onClick={() => { setFirst(item.id); invalidate(); }}>
+                  <span>{item.name || c[item.kind]}</span>
+                  <span className="text-muted-foreground">{date.format(item.createdAt)} · {formatBytes(item.bytes, locale)}</span>
+                </Button>
+              </li>)}
+            </ol>
             <div className="grid gap-2 min-[780px]:grid-cols-2">
               <label>
                 {c.baseline}
@@ -401,7 +430,7 @@ function ProjectTimeline({
                 <p>
                   {c[selected.kind]} · {selected.fileCount}{" "}
                   {c.files.toLowerCase()} ·{" "}
-                  {selected.bytes.toLocaleString(locale)} B
+                  {formatBytes(selected.bytes, locale)}
                 </p>
                 {selected.description && <p>{selected.description}</p>}
                 {selected.gitCommit && (
@@ -816,7 +845,7 @@ export function TimeMachinePage({ locale }: { locale: Locale }) {
         {progress && progress.phase !== "unavailable" && (
           <p role="status">
             {c.progress} · {c.files} {progress.files ?? 0} ·{" "}
-            {(progress.bytes ?? 0).toLocaleString(locale)} B
+            {formatBytes(progress.bytes ?? 0, locale)}
           </p>
         )}
         {error && (

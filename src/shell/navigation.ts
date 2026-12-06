@@ -16,7 +16,7 @@ export const sections = [
 export type Section = (typeof sections)[number];
 
 export function sectionFromHash(hash: string): Section {
-  const slug = hash.startsWith("#/") ? hash.slice(2) : "";
+  const slug = hash.startsWith("#/") ? hash.slice(2).split("?")[0] : "";
   return sections.find((section) => section === slug) ?? "dashboard";
 }
 

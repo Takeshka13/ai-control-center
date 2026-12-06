@@ -1,6 +1,5 @@
-use super::{
-    Job, JobInput, Limits, Mode, Outcome, Quota, Result, Run, Settings, Summary, View, Workspace,
-};
+use super::night::{self, Night, Report};
+use super::{Job, JobInput, Limits, Mode, Outcome, Quota, Result, Run, Settings, Summary, View};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::{
     fs::{File, OpenOptions},
@@ -23,6 +22,8 @@ pub(super) struct Claim {
     pub job: Job,
     pub run: i64,
     pub confirm_unknown: bool,
+    pub deadline: Option<i64>,
+    night: Option<i64>,
 }
 
 fn storage<T>(result: rusqlite::Result<T>) -> Result<T> {
@@ -56,6 +57,10 @@ impl Store {
         if !exists {
             storage(tx.execute_batch(include_str!("schema.sql")))?;
         }
+        storage(tx.execute_batch(night::SCHEMA))?;
+        storage(tx.execute("UPDATE scheduler_nights SET stop='restart' WHERE stop IS NULL AND night IN (
+            SELECT nr.night FROM scheduler_night_runs nr JOIN scheduler_runs r ON r.id=nr.run WHERE r.ended_at IS NULL
+        )", []))?;
         let version: u8 = storage(tx.query_row(
             "SELECT schema_version FROM scheduler_settings WHERE id=1",
             [],
@@ -159,6 +164,9 @@ impl Store {
         if changed != 1 {
             return Err("state");
         }
+        if let Some(id) = id {
+            storage(tx.execute("DELETE FROM scheduler_night_jobs WHERE job=?1", [id]))?;
+        }
         storage(tx.commit())
     }
 
@@ -238,12 +246,69 @@ impl Store {
         }
     }
 
+    #[cfg(test)]
     pub fn claim(&mut self, now: i64, quota: Quota) -> Result<Option<Claim>> {
+        self.claim_managed(now, quota, true)
+    }
+
+    pub fn toggle_pause(&mut self) -> Result<()> {
+        storage(self.conn.execute(
+            "UPDATE scheduler_settings SET paused=1-paused WHERE id=1",
+            [],
+        ))?;
+        Ok(())
+    }
+
+    fn night(conn: &Connection) -> Result<Night> {
+        let value: String = storage(conn.query_row(
+            "SELECT data FROM scheduler_night_config WHERE id=1",
+            [],
+            |r| r.get(0),
+        ))?;
+        let mut night: Night = serde_json::from_str(&value).map_err(|_| "storage")?;
+        let mut query = storage(conn.prepare("SELECT job FROM scheduler_night_jobs ORDER BY job"))?;
+        night.jobs = storage(storage(query.query_map([], |r| r.get(0)))?.collect())?;
+        Ok(night)
+    }
+
+    pub fn save_night(&mut self, settings: Night) -> Result<()> {
+        if !settings.valid() {
+            return Err("invalid");
+        }
+        let tx = storage(
+            self.conn
+                .transaction_with_behavior(TransactionBehavior::Immediate),
+        )?;
+        let data = serde_json::to_string(&settings).map_err(|_| "storage")?;
+        storage(tx.execute(
+            "UPDATE scheduler_night_config SET data=?1 WHERE id=1",
+            [data],
+        ))?;
+        storage(tx.execute("DELETE FROM scheduler_night_jobs", []))?;
+        for id in settings.jobs {
+            if storage(tx.execute("INSERT OR IGNORE INTO scheduler_night_jobs SELECT id FROM scheduler_jobs WHERE id=?1 AND automatic=1
+                AND status NOT IN ('draft','cancelled','completed','interrupted','failed')", [id]))? != 1 {
+                return Err("invalid");
+            }
+        }
+        storage(tx.commit())
+    }
+
+    pub fn claim_managed(
+        &mut self,
+        now: i64,
+        mut quota: Quota,
+        automation: bool,
+    ) -> Result<Option<Claim>> {
         let tx = storage(
             self.conn
                 .transaction_with_behavior(TransactionBehavior::Immediate),
         )?;
         let settings = Self::read_settings(&tx)?;
+        let night = Self::night(&tx)?;
+        let window = night.current();
+        let is_night = window.is_some();
+        let mut deadline = None;
         let running: u8 = storage(tx.query_row(
             "SELECT count(*) FROM scheduler_jobs WHERE status='running'",
             [],
@@ -255,12 +320,79 @@ impl Store {
              WHERE status IN ({PENDING}) AND status<>CASE WHEN ?2='paused' THEN 'paused' WHEN manual=0 AND scheduled_at>?1 THEN 'scheduled' ELSE 'queued' END
              AND (status IN ('paused','scheduled','queued') OR (status='waitingForQuota' AND NOT(manual>0 OR (automatic=1 AND ?3))))"
         ), params![now,next_status,settings.enabled]))?;
-        if settings.paused || running >= settings.concurrency {
+        if settings.paused || running >= if is_night { 1 } else { settings.concurrency } {
             storage(tx.commit())?;
             return Ok(None);
         }
+        if let Some(window) = &window {
+            if automation {
+                storage(tx.execute("INSERT OR IGNORE INTO scheduler_nights(night,started,planned)
+                    SELECT ?1,0,count(*) FROM scheduler_night_jobs n JOIN scheduler_jobs j ON j.id=n.job
+                    WHERE j.status IN ('queued','scheduled','running','waitingForQuota','requiresConfirmation','paused')
+                    HAVING count(*)>0", [window.key]))?;
+                storage(tx.execute("DELETE FROM scheduler_nights WHERE night IN (SELECT night FROM scheduler_nights ORDER BY night DESC LIMIT -1 OFFSET 30)", []))?;
+            }
+            let plan: Option<(i64, Option<String>)> = storage(
+                tx.query_row(
+                    "SELECT started,stop FROM scheduler_nights WHERE night=?1",
+                    [window.key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional(),
+            )?;
+            let (attempts, finished): (u32, i64) = storage(
+                tx.query_row(
+                    "SELECT attempts,last_finish FROM scheduler_nights WHERE night=?1",
+                    [window.key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional(),
+            )?
+            .unwrap_or_default();
+            let used = plan
+                .as_ref()
+                .filter(|(started, _)| *started > 0)
+                .map_or(0, |(started, _)| now.saturating_sub(*started));
+            let budget = (i64::from(night.max_minutes) * 60_000 - used).min(window.remaining_ms);
+            let reason = if used < 0 {
+                Some("clock_changed")
+            } else if attempts >= u32::from(night.max_jobs) {
+                Some("job_limit")
+            } else if budget <= 0 {
+                Some("time_limit")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                storage(tx.execute(
+                    "UPDATE scheduler_nights SET stop=?2 WHERE night=?1 AND stop IS NULL",
+                    params![window.key, reason],
+                ))?;
+            }
+            if reason.is_some()
+                || plan.is_some_and(|(_, stop)| stop.is_some())
+                || (attempts != 0
+                    && now < finished.saturating_add(i64::from(night.pause_seconds) * 1000))
+            {
+                storage(tx.commit())?;
+                return Ok(None);
+            }
+            deadline = Some(now.saturating_add(budget));
+            if quota == Quota::Unknown {
+                quota = Quota::Exhausted;
+            }
+        }
+        let allow_auto = automation
+            && if is_night {
+                night.enabled
+            } else {
+                settings.enabled
+            };
         let eligibility = "j.status IN ('queued','waitingForQuota','requiresConfirmation')
-            AND (j.manual>0 OR (j.automatic=1 AND ?2))
+            AND ((j.manual>0 AND NOT ?5) OR (j.automatic=1 AND ?2 AND (
+                 (NOT ?6 AND NOT ?5) OR
+                 EXISTS(SELECT 1 FROM scheduler_night_jobs n WHERE n.job=j.id)=?5
+            )))
             AND (j.manual>0 OR j.scheduled_at IS NULL OR j.scheduled_at<=?1)
             AND j.retry_after<=?1
             AND (j.dependency IS NULL OR EXISTS (SELECT 1 FROM scheduler_jobs d WHERE d.id=j.dependency AND d.status='completed'))
@@ -279,10 +411,10 @@ impl Store {
             "UPDATE scheduler_jobs AS j SET status=?3,updated_at=?1,
                 manual=CASE WHEN ?3='waitingForQuota' AND manual=2 THEN 1 ELSE manual END
              WHERE {eligibility} AND j.manual<?4 AND (j.status<>?3 OR (?3='waitingForQuota' AND j.manual=2))"
-        ), params![now,settings.enabled,target,allow]))?;
+        ), params![now,allow_auto,target,allow,is_night,night.enabled]))?;
         let candidate = storage(tx.query_row(&format!(
-            "SELECT {JOB_COLUMNS},manual FROM scheduler_jobs j WHERE {eligibility} AND j.manual>=?3 ORDER BY j.priority DESC,j.queue_order,j.id LIMIT 1"
-        ), params![now,settings.enabled,allow], |r| Ok((read_job(r)?, r.get::<_, u8>(16)?)))
+            "SELECT {JOB_COLUMNS},manual FROM scheduler_jobs j WHERE {eligibility} AND j.manual>=?3 AND ?4=1 ORDER BY j.priority DESC,j.queue_order,j.id LIMIT 1"
+        ), params![now,allow_auto,allow,1,is_night,night.enabled], |r| Ok((read_job(r)?, r.get::<_, u8>(16)?)))
         .optional())?;
         let Some((job, manual)) = candidate else {
             storage(tx.commit())?;
@@ -297,12 +429,28 @@ impl Store {
             params![job.id, now],
         ))?;
         let run = tx.last_insert_rowid();
+        if let Some(window) = &window {
+            storage(tx.execute("INSERT OR IGNORE INTO scheduler_nights(night,started,planned) VALUES(?1,?2,(
+                SELECT count(*) FROM scheduler_night_jobs n JOIN scheduler_jobs j ON j.id=n.job WHERE j.status IN ('queued','scheduled','running','waitingForQuota','requiresConfirmation','paused')
+            ))", params![window.key,now]))?;
+            storage(tx.execute(
+                "INSERT INTO scheduler_night_runs VALUES(?1,?2)",
+                params![run, window.key],
+            ))?;
+            storage(tx.execute(
+                "UPDATE scheduler_nights SET attempts=attempts+1,started=CASE WHEN started=0 THEN ?2 ELSE started END WHERE night=?1",
+                params![window.key, now],
+            ))?;
+            storage(tx.execute("DELETE FROM scheduler_nights WHERE night IN (SELECT night FROM scheduler_nights ORDER BY night DESC LIMIT -1 OFFSET 30)", []))?;
+        }
         storage(tx.execute("DELETE FROM scheduler_runs WHERE job=?1 AND id NOT IN (SELECT id FROM scheduler_runs WHERE job=?1 ORDER BY id DESC LIMIT 10)",[job.id]))?;
         storage(tx.commit())?;
         Ok(Some(Claim {
             job,
             run,
-            confirm_unknown: manual == 2,
+            confirm_unknown: manual == 2 && !is_night,
+            deadline,
+            night: window.map(|window| window.key),
         }))
     }
 
@@ -315,16 +463,6 @@ impl Store {
         self.update_one("UPDATE scheduler_runs SET checkpoint=coalesce(?2,checkpoint),session=coalesce(?3,session) WHERE id=?1 AND ended_at IS NULL", params![id,checkpoint,session])
     }
 
-    pub fn defer(&mut self, claim: &Claim, quota: Quota, workspace: &Workspace) -> Result<()> {
-        self.metadata(claim.run, workspace.checkpoint.as_deref(), None)?;
-        let status = if quota == Quota::Exhausted {
-            "waitingForQuota"
-        } else {
-            "requiresConfirmation"
-        };
-        self.finish(claim, Outcome::error(status, "quota_changed"), super::now())
-    }
-
     pub fn finish(&mut self, claim: &Claim, outcome: Outcome, now: i64) -> Result<()> {
         let tx = storage(
             self.conn
@@ -335,6 +473,27 @@ impl Store {
             return Err("state");
         }
         let retry = outcome.error == Some("transient");
+        if let Some(night) = claim.night {
+            storage(tx.execute(
+                "UPDATE scheduler_nights SET last_finish=?2 WHERE night=?1",
+                params![night, now],
+            ))?;
+            let reason = match (outcome.status, outcome.error) {
+                (_, Some("night_deadline" | "timeout")) => Some("time_limit"),
+                ("requiresConfirmation", Some("approval_unsupported")) => {
+                    Some("approval_unsupported")
+                }
+                ("failed", _) if !retry => outcome.error,
+                ("interrupted", _) => Some("interrupted"),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                storage(tx.execute(
+                    "UPDATE scheduler_nights SET stop=?2 WHERE night=?1",
+                    params![night, reason],
+                ))?;
+            }
+        }
         if outcome.error == Some("quota_rejected") {
             storage(tx.execute(
                 "UPDATE scheduler_settings SET last_quota_failure=?1 WHERE id=1",
@@ -381,6 +540,8 @@ impl Store {
             }))?
             .collect(),
         )?;
+        let mut night = Self::night(&self.conn)?;
+        let night_jobs = std::mem::take(&mut night.jobs);
         Ok(View {
             sampled_at: super::now(),
             settings: Self::read_settings(&self.conn)?,
@@ -389,13 +550,68 @@ impl Store {
             quota,
             quota_state,
             executor_available,
+            night,
+            night_jobs,
+            night_report: self.report()?,
         })
+    }
+
+    pub fn usage(&mut self, run: i64, model: Option<&str>, total: Option<i64>) -> Result<()> {
+        storage(self.conn.execute(
+            "INSERT INTO scheduler_run_usage VALUES(?1,?2,?3)
+            ON CONFLICT(run) DO UPDATE SET model=coalesce(excluded.model,model),
+            total=CASE WHEN total IS NULL THEN excluded.total WHEN excluded.total IS NULL THEN total
+                ELSE max(total,excluded.total) END",
+            params![run, model, total],
+        ))?;
+        Ok(())
+    }
+
+    fn report(&self) -> Result<Option<Report>> {
+        let report = storage(self.conn.query_row(
+            "SELECT n.night,n.planned,count(*) FILTER(WHERE r.status='completed'),
+                count(*) FILTER(WHERE r.status='failed'),count(*) FILTER(WHERE r.status='interrupted'),
+                coalesce(sum(coalesce(r.ended_at,?1)-r.started_at),0),count(r.checkpoint),n.stop,
+                (SELECT count(*) FROM scheduler_night_jobs j JOIN scheduler_jobs t ON t.id=j.job
+                  WHERE t.status IN ('queued','scheduled','waitingForQuota','paused','requiresConfirmation'))
+             FROM scheduler_nights n LEFT JOIN scheduler_night_runs nr ON nr.night=n.night
+             LEFT JOIN scheduler_runs r ON r.id=nr.run
+             WHERE n.night=(SELECT max(night) FROM scheduler_nights) GROUP BY n.night",
+            [super::now()], |r| Ok(Report {
+                night:r.get(0)?,planned:r.get(1)?,completed:r.get(2)?,errors:r.get(3)?,interrupted:r.get(4)?,
+                duration_ms:r.get(5)?,checkpoint_count:r.get(6)?,stop:r.get(7)?,remaining:r.get(8)?,
+                models:Vec::new(),token_total:None,
+            })
+        ).optional())?;
+        let Some(mut report) = report else {
+            return Ok(None);
+        };
+        let mut models = storage(self.conn.prepare(
+            "SELECT DISTINCT u.model FROM scheduler_run_usage u JOIN scheduler_night_runs r ON r.run=u.run
+             WHERE r.night=?1 AND u.model IS NOT NULL ORDER BY u.model"
+        ))?;
+        report.models =
+            storage(storage(models.query_map([report.night], |r| r.get(0)))?.collect())?;
+        report.token_total = storage(self.conn.query_row(
+            "SELECT sum(u.total) FROM scheduler_run_usage u JOIN scheduler_night_runs r ON r.run=u.run WHERE r.night=?1",
+            [report.night], |r| r.get(0),
+        ))?;
+        if report.stop.is_none()
+            && Self::night(&self.conn)?
+                .current()
+                .is_none_or(|window| window.key != report.night)
+        {
+            report.stop = Some("window_ended".into());
+        }
+        Ok(Some(report))
     }
 
     pub fn summary(&self) -> Result<Summary> {
         let settings = Self::read_settings(&self.conn)?;
         let mode = if settings.paused {
             Mode::Paused
+        } else if Self::night(&self.conn)?.current().is_some() {
+            Mode::Night
         } else if settings.enabled {
             Mode::Automatic
         } else {
@@ -404,6 +620,23 @@ impl Store {
         storage(self.conn.query_row(&format!(
             "SELECT count(*) FILTER(WHERE status IN ({PENDING})),count(*) FILTER(WHERE status='running'),count(*) FILTER(WHERE status='completed'),count(*) FILTER(WHERE status IN ('failed','interrupted')) FROM scheduler_jobs"
         ), [], |r| Ok(Summary { status: mode, queued:r.get(0)?,running:r.get(1)?,completed:r.get(2)?,failed:r.get(3)? })))
+    }
+
+    pub fn next_task(&self) -> Result<Option<super::NextTask>> {
+        storage(self.conn.query_row(
+            "SELECT name,scheduled_at FROM scheduler_jobs WHERE status IN ('scheduled','paused')
+             AND scheduled_at>?1 ORDER BY scheduled_at,priority DESC,queue_order,id LIMIT 1",
+            [super::now()], |r| Ok(super::NextTask { name:r.get(0)?, at:r.get(1)? })
+        ).optional())
+    }
+
+    pub fn pending_attention(&self) -> Result<(u32, u32)> {
+        storage(self.conn.query_row(
+            "SELECT count(*) FILTER(WHERE status='waitingForQuota'),
+                    count(*) FILTER(WHERE status='requiresConfirmation' AND (automatic=1 OR manual=1)) FROM scheduler_jobs",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ))
     }
 }
 

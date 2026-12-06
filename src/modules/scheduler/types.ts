@@ -1,4 +1,4 @@
-export type Mode = "manual" | "automatic" | "paused" | "unavailable";
+export type Mode = "manual" | "automatic" | "night" | "paused" | "unavailable";
 export type Summary = {
   status: Mode;
   queued: number;
@@ -42,6 +42,12 @@ export type Run = {
   error: string | null;
 };
 export type Settings = { enabled: boolean; paused: boolean; concurrency: number };
+export type NightSettings = { enabled: boolean; from: number; until: number; maxJobs: number; maxMinutes: number; pauseSeconds: number };
+export type NightReport = {
+  night: number; planned: number; completed: number; errors: number; interrupted: number;
+  remaining: number; durationMs: number; checkpointCount: number; models: string[];
+  tokenTotal: number | null; stop: string | null;
+};
 export type Window = {
   usedPercent: number | null;
   resetsAt: number | null;
@@ -55,6 +61,9 @@ export type View = {
   quota: { observedAt: number; primary: Window | null; secondary: Window | null } | null;
   quotaState: "unknown" | "available" | "exhausted";
   executorAvailable: boolean;
+  night: NightSettings;
+  nightJobs: number[];
+  nightReport: NightReport | null;
 };
 
 export function localDateTime(at: number) {

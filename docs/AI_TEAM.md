@@ -77,3 +77,14 @@ Each role made three requests through `freellmapi`. No bridge was exposed. The p
 | Inspector | Concurrency, checkpoint and executor regression tests | `gpt-oss-120b` 429, `qwen2.5-coder-3b-instruct` 502, automatic 502 |
 
 Architect completed implementation and verification locally.
+
+## Stage 8.2 background automation
+
+| Role | Result |
+|---|---|
+| Engineer | Tray and lifecycle implementation request. Three routes returned HTTP 502, 429 and 502. |
+| Designer | Notification UX request. Two routes returned HTTP 429. Automatic routing reached Qwen3.5-397B-A17B and returned a partial draft. The implementation uses native controls, named filters and explicit focus restoration. |
+| Integrator | Registry verification and mobile schema request. Qwen3.8-27B reached its output limit before completing its code. The implemented startup path uses the official Tauri plugin and registry registration is verified independently. |
+| Inspector | Scheduling, notification and lifecycle regression request. Three routes returned HTTP 429, 502 and 502. |
+
+Two of ten calls returned partial output. The router reported 108 input and 2,200 output tokens, including reasoning. No bridge route was exposed.

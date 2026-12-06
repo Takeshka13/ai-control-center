@@ -1,10 +1,13 @@
 mod executor;
+mod night;
 mod store;
 #[cfg(test)]
 mod tests;
 
+use crate::notices::{Kind, Sink};
 use crate::providers::{Limits, ProviderCache};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -25,6 +28,7 @@ pub enum Mode {
     Unavailable,
     Manual,
     Automatic,
+    Night,
     Paused,
 }
 
@@ -36,6 +40,12 @@ pub struct Summary {
     pub running: u32,
     pub completed: u32,
     pub failed: u32,
+}
+
+#[derive(Serialize)]
+pub struct NextTask {
+    name: String,
+    at: i64,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -98,6 +108,9 @@ pub struct View {
     quota: Option<Limits>,
     quota_state: Quota,
     executor_available: bool,
+    night: night::Night,
+    night_jobs: Vec<i64>,
+    night_report: Option<night::Report>,
 }
 
 #[derive(Clone, Copy, Serialize, PartialEq, Eq)]
@@ -141,6 +154,10 @@ pub enum Action {
     Stop {
         id: i64,
     },
+    Night {
+        settings: night::Night,
+        jobs: Vec<i64>,
+    },
 }
 
 pub struct Workspace {
@@ -176,6 +193,10 @@ struct Reporter {
 }
 
 impl Reporter {
+    fn usage(&self, model: Option<&str>, tokens: Option<i64>) -> Result<()> {
+        db(&self.store, |db| db.usage(self.run, model, tokens))
+    }
+
     fn metadata(&self, checkpoint: Option<&str>, session: Option<&str>) -> Result<()> {
         db(&self.store, |db| db.metadata(self.run, checkpoint, session))
     }
@@ -200,11 +221,14 @@ pub struct Scheduler {
     shutdown: watch::Sender<bool>,
     wake: Arc<tokio::sync::Notify>,
     worker: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    notifications: Arc<Sink>,
+    automation: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
 struct Control {
     active: std::collections::HashMap<i64, (i64, watch::Sender<bool>)>,
+    exiting: bool,
 }
 
 fn db<T>(store: &Mutex<Store>, work: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
@@ -212,6 +236,11 @@ fn db<T>(store: &Mutex<Store>, work: impl FnOnce(&mut Store) -> Result<T>) -> Re
 }
 
 impl Scheduler {
+    pub fn next_task(&self) -> Result<Option<NextTask>> {
+        db(self.store.as_ref().ok_or("storage")?, |store| {
+            store.next_task()
+        })
+    }
     pub fn summary(&self) -> Summary {
         self.store
             .as_ref()
@@ -224,6 +253,8 @@ impl Scheduler {
         cache: ProviderCache,
         prepare: Arc<Prepare>,
         publish: Arc<Publish>,
+        notifications: Arc<Sink>,
+        restore_automation: bool,
     ) -> Self {
         let adapter: Arc<dyn Adapter> = Arc::new(executor::Codex::discover());
         let (shutdown, shutdown_rx) = watch::channel(false);
@@ -232,6 +263,7 @@ impl Scheduler {
             .map(|db| Arc::new(Mutex::new(db)));
         let control = Arc::new(Mutex::new(Control::default()));
         let wake = Arc::new(tokio::sync::Notify::new());
+        let automation = Arc::new(AtomicBool::new(restore_automation));
         let worker = store.as_ref().map(|store| {
             let worker = Worker {
                 store: store.clone(),
@@ -241,6 +273,8 @@ impl Scheduler {
                 adapter: adapter.clone(),
                 prepare,
                 publish: publish.clone(),
+                notifications: notifications.clone(),
+                automation: automation.clone(),
             };
             tauri::async_runtime::spawn(worker.run(shutdown_rx))
         });
@@ -255,6 +289,8 @@ impl Scheduler {
             shutdown,
             wake,
             worker: Mutex::new(worker),
+            notifications,
+            automation,
         }
     }
 
@@ -266,6 +302,20 @@ impl Scheduler {
             let control = self.control.lock().map_err(|_| "storage")?;
             control.active.get(&id).ok_or("state")?.1.send_replace(true);
         } else {
+            let cancelled = if let Action::Cancel { id } = &action {
+                Some(*id)
+            } else {
+                None
+            };
+            let authorize = matches!(
+                &action,
+                Action::Settings {
+                    settings: Settings { enabled: true, .. }
+                } | Action::Night {
+                    settings: night::Night { enabled: true, .. },
+                    ..
+                }
+            );
             db(store, |db| match action {
                 Action::View => Ok(()),
                 Action::Save { id, input, draft } => db.save(id, input, draft, now()),
@@ -280,9 +330,19 @@ impl Scheduler {
                     db.request(id, confirm_unknown, now())
                 }
                 Action::Cancel { id } => db.cancel(id, now()),
+                Action::Night { mut settings, jobs } => {
+                    settings.jobs = jobs;
+                    db.save_night(settings)
+                }
                 Action::Remove { id } => db.remove(id),
                 Action::Stop { .. } => unreachable!(),
             })?;
+            if authorize {
+                self.automation.store(true, Ordering::Release);
+            }
+            if let Some(id) = cancelled {
+                (self.notifications)(Kind::Cancelled, format!("job:{id}"), Some(id));
+            }
         }
         self.wake.notify_one();
         db(store, |db| {
@@ -298,6 +358,31 @@ impl Scheduler {
             let _ = worker.await;
         }
     }
+
+    pub fn toggle_pause(&self) -> Result<()> {
+        db(self.store.as_ref().ok_or("storage")?, |store| {
+            store.toggle_pause()
+        })?;
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    pub fn suspend_for_exit(&self) -> bool {
+        self.control.lock().map_or_else(
+            |_| self.summary().running > 0,
+            |mut control| {
+                control.exiting = true;
+                !control.active.is_empty()
+            },
+        )
+    }
+
+    pub fn abort_exit(&self) {
+        if let Ok(mut control) = self.control.lock() {
+            control.exiting = false;
+        }
+        self.wake.notify_one();
+    }
 }
 
 struct Worker {
@@ -308,20 +393,45 @@ struct Worker {
     adapter: Arc<dyn Adapter>,
     prepare: Arc<Prepare>,
     publish: Arc<Publish>,
+    notifications: Arc<Sink>,
+    automation: Arc<AtomicBool>,
 }
 
 impl Worker {
     async fn run(self, mut shutdown: watch::Receiver<bool>) {
         let mut active = JoinSet::new();
         let mut previous = None;
+        let mut previous_quota = Quota::Unknown;
+        let mut previous_attention = (0, 0);
+        let mut announced_reset = None;
         while !*shutdown.borrow() {
             let (limits, quota) = observe(&self.cache);
             let available = self.adapter.available();
+            if quota != previous_quota {
+                let kind = match quota {
+                    Quota::Available => Some(Kind::QuotaAvailable),
+                    Quota::Exhausted => Some(Kind::QuotaBlocked),
+                    Quota::Unknown => None,
+                };
+                if let Some(kind) = kind {
+                    (self.notifications)(kind, format!("quota:{}", now() / 300_000), None);
+                }
+                previous_quota = quota;
+            }
+            if let Some(reset) = limits
+                .as_ref()
+                .and_then(|limit| limit.scheduler_reset(now() as u64))
+            {
+                if announced_reset != Some(reset) {
+                    announced_reset = Some(reset);
+                    (self.notifications)(Kind::QuotaResetSoon, reset.to_string(), None);
+                }
+            }
             if let Ok(mut control) = self.control.lock() {
-                while available && !*shutdown.borrow() {
+                while available && !control.exiting && !*shutdown.borrow() {
                     let Ok(Some(claim)) = db(&self.store, |db| {
                         let quota = db.guard_quota(limits.as_ref(), quota)?;
-                        db.claim(now(), quota)
+                        db.claim_managed(now(), quota, self.automation.load(Ordering::Acquire))
                     }) else {
                         break;
                     };
@@ -334,10 +444,28 @@ impl Worker {
                         self.prepare.clone(),
                         claim,
                         receiver,
+                        Some(self.notifications.clone()),
                     ));
                 }
             }
             let summary = db(&self.store, |db| db.summary()).unwrap_or_default();
+            if let Ok(attention) = db(&self.store, |db| db.pending_attention()) {
+                if attention.0 > previous_attention.0 {
+                    (self.notifications)(
+                        Kind::QuotaBlocked,
+                        format!("quota:{}", now() / 300_000),
+                        None,
+                    );
+                }
+                if attention.1 > previous_attention.1 {
+                    (self.notifications)(
+                        Kind::Confirmation,
+                        format!("queue:{}", now() / 300_000),
+                        None,
+                    );
+                }
+                previous_attention = attention;
+            }
             if previous != Some(summary) {
                 (self.publish)(summary);
                 previous = Some(summary);
@@ -371,42 +499,80 @@ async fn run_claim(
     prepare: Arc<Prepare>,
     claim: Claim,
     stop: watch::Receiver<bool>,
+    notifications: Option<Arc<Sink>>,
 ) -> (i64, i64) {
     let job = claim.job.id;
+    let event = |kind| {
+        if let Some(notify) = &notifications {
+            notify(kind, format!("run:{}", claim.run), Some(job));
+        }
+    };
+    event(Kind::Started);
     let report = Reporter {
         store: store.clone(),
         run: claim.run,
     };
     let input = claim.job.input.clone();
     let workspace = tokio::task::spawn_blocking(move || prepare(&input, job)).await;
-    let result = match workspace {
-        Ok(Ok(workspace)) if !*stop.borrow() => {
-            let (limits, quota) = observe(&cache);
-            let quota =
-                db(&store, |db| db.guard_quota(limits.as_ref(), quota)).unwrap_or(Quota::Exhausted);
-            if quota == Quota::Exhausted || (quota == Quota::Unknown && !claim.confirm_unknown) {
-                let _ = db(&store, |db| db.defer(&claim, quota, &workspace));
-                return (job, claim.run);
+    let execute = async {
+        match workspace {
+            Ok(Ok(workspace)) if !*stop.borrow() => {
+                let (limits, quota) = observe(&cache);
+                let quota = db(&store, |db| db.guard_quota(limits.as_ref(), quota))
+                    .unwrap_or(Quota::Exhausted);
+                let _ = report.metadata(workspace.checkpoint.as_deref(), None);
+                if quota == Quota::Exhausted || (quota == Quota::Unknown && !claim.confirm_unknown)
+                {
+                    let status = if quota == Quota::Exhausted || claim.deadline.is_some() {
+                        "waitingForQuota"
+                    } else {
+                        "requiresConfirmation"
+                    };
+                    return Outcome::error(status, "quota_changed");
+                }
+                if claim.job.input.checkpoint && workspace.checkpoint.is_none() {
+                    Outcome::error("failed", "checkpoint")
+                } else if report
+                    .metadata(workspace.checkpoint.as_deref(), None)
+                    .is_err()
+                {
+                    Outcome::error("failed", "storage")
+                } else {
+                    let _lease = workspace.lease;
+                    if workspace.checkpoint.is_some() {
+                        event(Kind::Checkpoint);
+                    }
+                    adapter
+                        .execute(&workspace.path, &claim.job.input, &report, stop)
+                        .await
+                }
             }
-            if claim.job.input.checkpoint && workspace.checkpoint.is_none() {
-                Outcome::error("failed", "checkpoint")
-            } else if report
-                .metadata(workspace.checkpoint.as_deref(), None)
-                .is_err()
-            {
-                Outcome::error("failed", "storage")
-            } else {
-                let _lease = workspace.lease;
-                adapter
-                    .execute(&workspace.path, &claim.job.input, &report, stop)
-                    .await
-            }
+            _ if *stop.borrow() => Outcome::error("interrupted", "stopped"),
+            Ok(Err(error)) => Outcome::error("failed", error),
+            _ => Outcome::error("interrupted", "internal"),
         }
-        _ if *stop.borrow() => Outcome::error("interrupted", "stopped"),
-        Ok(Err(error)) => Outcome::error("failed", error),
-        _ => Outcome::error("interrupted", "internal"),
     };
-    let _ = db(&store, |db| db.finish(&claim, result, now()));
+    let result = if let Some(deadline) = claim.deadline {
+        tokio::time::timeout(
+            Duration::from_millis(deadline.saturating_sub(now()).max(0) as u64),
+            execute,
+        )
+        .await
+        .unwrap_or_else(|_| Outcome::error("interrupted", "night_deadline"))
+    } else {
+        execute.await
+    };
+    let kind = match (result.status, result.error) {
+        ("completed", _) => Kind::Completed,
+        (_, Some("timeout" | "night_deadline")) => Kind::TimedOut,
+        (_, Some("checkpoint")) => Kind::CheckpointFailed,
+        ("requiresConfirmation", _) => Kind::Confirmation,
+        ("waitingForQuota", _) | (_, Some("quota_rejected")) => Kind::QuotaBlocked,
+        _ => Kind::Failed,
+    };
+    if db(&store, |db| db.finish(&claim, result, now())).is_ok() {
+        event(kind);
+    }
     (job, claim.run)
 }
 

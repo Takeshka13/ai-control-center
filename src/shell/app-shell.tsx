@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   Blocks,
   CalendarClock,
@@ -30,6 +31,8 @@ import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
 import { SchedulerPage, SchedulerSummary } from "@/modules/scheduler/scheduler";
 import { Settings } from "@/modules/settings/settings";
+import { BackgroundSettings, NotificationCenter, RecentNotices, useBackground } from "@/modules/settings/background";
+import { ProtectionSummary } from "@/modules/timeline/timeline";
 import { TimeMachinePage } from "@/modules/timeline/timeline";
 import { TaskManager, TaskSummary } from "@/modules/tasks/task-manager";
 import { useApplication } from "@/state/use-application";
@@ -85,12 +88,21 @@ export function AppShell() {
   const telemetry = useTelemetry(interval);
   const providers = useProviders();
   const connect = useConnect();
+  const background = useBackground();
   const main = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const previous = useRef(section);
   const SectionIcon = icons[section];
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   const toggleLabel = expanded ? copy.collapse : copy.expand;
+
+  useEffect(() => {
+    let active = true;
+    const subscription = listen<Section>("acc://app/route", ({ payload }) => {
+      if (active && sections.includes(payload)) window.location.hash = sectionHref(payload);
+    });
+    return () => { active = false; void subscription.then((unlisten) => unlisten()).catch(() => undefined); };
+  }, []);
 
   useEffect(() => {
     if (previous.current !== section) {
@@ -191,6 +203,7 @@ export function AppShell() {
           <SectionIcon size={16} aria-hidden="true" />
           {copy.sections[section]}
         </span>
+        <NotificationCenter locale={locale} model={background} />
         <Status
           tone={connectionError ? "danger" : snapshot ? "success" : "neutral"}
         >
@@ -216,6 +229,8 @@ export function AppShell() {
                 <>
                   <TaskSummary locale={locale} snapshot={providers.snapshot} />
                   <SchedulerSummary locale={locale} />
+                  <RecentNotices locale={locale} model={background} />
+                  <ProtectionSummary locale={locale} />
                 </>
               }
             />
@@ -228,7 +243,10 @@ export function AppShell() {
           ) : section === "scheduler" ? (
             <SchedulerPage locale={locale} />
           ) : section === "settings" ? (
-            <Settings application={application} />
+            <div className="scheduler-layout">
+              <Settings application={application} />
+              <BackgroundSettings locale={locale} model={background} />
+            </div>
           ) : (
             <Panel className="future-page">
               <SectionIcon size={26} aria-hidden="true" />

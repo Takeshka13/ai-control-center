@@ -7,6 +7,7 @@ import { Panel } from "@/components/ui/panel";
 import { sectionHref } from "@/shell/navigation";
 import type { Locale } from "@/state/snapshot";
 import { schedulerCopy } from "./copy";
+import { NightAutomation } from "./night";
 import { localDateTime, statuses, type Input, type Job, type JobStatus, type Settings, type Summary, type View } from "./types";
 
 type Project = { id: string; name: string; available: boolean };
@@ -31,16 +32,22 @@ function errorText(c: Copy, key: unknown) {
 export function SchedulerSummary({ locale }: { locale: Locale }) {
   const c = schedulerCopy[locale];
   const [summary, setSummary] = useState<Summary>();
+  const [next, setNext] = useState<{name: string; at: number} | null>(null);
   useEffect(() => {
     let active = true;
     let changed = false;
+    const refreshNext = () => { void invoke<{name:string;at:number} | null>("scheduler_next").then((value) => {
+      if (active) setNext(value);
+    }).catch(() => undefined); };
     const subscription = listen<Summary>(event, ({ payload }) => {
       changed = true;
       if (active) setSummary(payload);
+      refreshNext();
     });
     void subscription.then(() => invoke<Summary>("scheduler_summary")).then((value) => {
       if (active && !changed) setSummary(value);
     }).catch(() => undefined);
+    refreshNext();
     return () => { active = false; void subscription.then((unlisten) => unlisten()).catch(() => undefined); };
   }, []);
   return (
@@ -50,6 +57,7 @@ export function SchedulerSummary({ locale }: { locale: Locale }) {
       {summary && <dl className="scheduler-tallies">{counts.map((key) => (
         <div key={key}><dt>{c.totals[key]}</dt><dd>{summary[key]}</dd></div>
       ))}</dl>}
+      {next && <p>{locale === "ru" ? "Следующее задание" : "Next scheduled task"} · {next.name} · {showDate(next.at, locale)}</p>}
     </Panel>
   );
 }
@@ -68,6 +76,22 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   const requestId = useRef(0);
   const committing = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const target = () => {
+      const id = Number(new URLSearchParams(location.hash.split("?")[1]).get("job"));
+      if (id > 0) document.getElementById(`scheduler-job-${id}`)?.focus({ preventScroll: false });
+    };
+    const showJob = () => {
+      if (!new URLSearchParams(location.hash.split("?")[1]).has("job")) return;
+      setTab("queue");
+      setFilter("");
+      setQuery("");
+      window.requestAnimationFrame(target);
+    };
+    target();
+    window.addEventListener("hashchange", showJob);
+    return () => window.removeEventListener("hashchange", showJob);
+  }, [view?.jobs.length]);
 
   useEffect(() => {
     let active = true;
@@ -156,7 +180,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
     const retry = job.status === "failed" || job.status === "interrupted";
     const project = projects.find(({ id }) => id === job.project);
     const dependency = view?.jobs.find(({ id }) => id === job.dependency);
-    return <li key={job.id} className="scheduler-row">
+    return <li key={job.id} id={`scheduler-job-${job.id}`} tabIndex={-1} className="scheduler-row">
       <div>
         <strong>{job.name}</strong>
         <span className="scheduler-meta">{c.statuses[job.status]} · {project?.name ?? c.project} · {c.priorities[job.priority]}{job.scheduledAt ? ` · ${showDate(job.scheduledAt, locale)}` : ""}</span>
@@ -260,5 +284,6 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         </details>
       </li>)}</ul> : <p>{c.noRuns}</p>)}
     </Panel>
+    {view && <NightAutomation view={view} locale={locale} busy={busy} save={(fields) => void mutate("night", fields)} />}
   </div>;
 }

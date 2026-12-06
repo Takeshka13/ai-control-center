@@ -281,6 +281,7 @@ impl Session {
             status: "failed",
             code,
         })?;
+        let model = safe_id(&thread["model"]);
         self.send(json!({"id":5,"method":"account/rateLimits/read"}))
             .await?;
         match self.reply(5).await {
@@ -309,6 +310,9 @@ impl Session {
                     });
                 }
                 self.turn = safe_id(&msg["result"]["turn"]["id"]).map(str::to_owned);
+                if self.turn.is_some() && model.is_some() {
+                    let _ = report.usage(model, None);
+                }
                 continue;
             }
             let params = &msg["params"];
@@ -316,8 +320,25 @@ impl Session {
                 continue;
             }
             match msg["method"].as_str() {
+                Some("thread/tokenUsage/updated")
+                    if self
+                        .turn
+                        .as_deref()
+                        .is_some_and(|id| params["turnId"].as_str() == Some(id)) =>
+                {
+                    if let Some(total) = params
+                        .pointer("/tokenUsage/total/totalTokens")
+                        .and_then(Value::as_i64)
+                        .filter(|total| (0..=1_000_000_000).contains(total))
+                    {
+                        let _ = report.usage(None, Some(total));
+                    }
+                }
                 Some("turn/started") => {
-                    self.turn = safe_id(&params["turn"]["id"]).map(str::to_owned)
+                    self.turn = safe_id(&params["turn"]["id"]).map(str::to_owned);
+                    if self.turn.is_some() && model.is_some() {
+                        let _ = report.usage(model, None);
+                    }
                 }
                 Some("item/completed")
                     if self

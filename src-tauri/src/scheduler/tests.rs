@@ -66,6 +66,100 @@ fn complete() -> Outcome {
 }
 
 #[test]
+fn night_waits_for_confirmed_quota_and_preserves_attempt_cap_after_history_deletion() {
+    let mut store = memory();
+    let minute = crate::notices::local_minute();
+    let mut task = input("night task");
+    task.automatic = true;
+    let first = enqueue(&mut store, task.clone());
+    task.name = "second night task".into();
+    let second = enqueue(&mut store, task);
+    store
+        .save_night(night::Night {
+            enabled: true,
+            from: (minute + 1430) % 1440,
+            until: (minute + 60) % 1440,
+            max_jobs: 1,
+            jobs: vec![first, second],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(store
+        .claim_managed(2000, Quota::Available, false)
+        .unwrap()
+        .is_none());
+    assert!(store
+        .claim_managed(2000, Quota::Unknown, true)
+        .unwrap()
+        .is_none());
+    assert_eq!(get(&store, first).status, "waitingForQuota");
+    let run = store
+        .claim_managed(2010, Quota::Available, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.job.id, first);
+    assert!(run.deadline.is_some());
+    store
+        .metadata(run.run, Some("checkpoint"), Some("session"))
+        .unwrap();
+    store.usage(run.run, Some("gpt-test"), Some(25)).unwrap();
+    store.usage(run.run, None, Some(15)).unwrap();
+    store.finish(&run, complete(), 2020).unwrap();
+    let report = store
+        .view(None, Quota::Available, true)
+        .unwrap()
+        .night_report
+        .unwrap();
+    assert_eq!(
+        (
+            report.planned,
+            report.completed,
+            report.duration_ms,
+            report.checkpoint_count
+        ),
+        (2, 1, 10, 1)
+    );
+    assert_eq!(report.models, ["gpt-test"]);
+    assert_eq!(report.token_total, Some(25));
+    store.remove(first).unwrap();
+    assert!(store
+        .claim_managed(200_000, Quota::Available, true)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store
+            .view(None, Quota::Available, true)
+            .unwrap()
+            .night_report
+            .unwrap()
+            .stop
+            .as_deref(),
+        Some("job_limit")
+    );
+}
+
+#[test]
+fn editing_approved_task_requires_new_night_permission() {
+    let mut store = memory();
+    let mut task = input("editable night");
+    task.automatic = true;
+    let id = enqueue(&mut store, task.clone());
+    store
+        .save_night(night::Night {
+            jobs: vec![id],
+            ..Default::default()
+        })
+        .unwrap();
+    task.prompt = "changed prompt".into();
+    store.save(Some(id), task, false, 1500).unwrap();
+    assert!(store
+        .view(None, Quota::Unknown, true)
+        .unwrap()
+        .night_jobs
+        .is_empty());
+}
+
+#[test]
 fn saves_and_edits_draft_without_enabling_automation() {
     let mut store = memory();
     store.save(None, input("draft"), true, 1_000).unwrap();
@@ -332,6 +426,60 @@ impl Adapter for Fake {
     }
 }
 
+struct Waiting;
+
+impl Adapter for Waiting {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn execute<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a JobInput,
+        _: &'a Reporter,
+        _: watch::Receiver<bool>,
+    ) -> Execution<'a> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn elapsed_night_deadline_interrupts_a_managed_attempt_without_retrying() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("expired run"));
+    store.request(id, true, 1_000).unwrap();
+    let mut claim = store.claim(1_001, Quota::Unknown).unwrap().unwrap();
+    claim.deadline = Some(now() + 50);
+    let store = Arc::new(Mutex::new(store));
+    let (_stop, rx) = watch::channel(false);
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        run_claim(
+            store.clone(),
+            ProviderCache::default(),
+            Arc::new(Waiting),
+            Arc::new(|_, _| {
+                Ok(Workspace {
+                    path: PathBuf::from("fixture"),
+                    lease: Box::new(()),
+                    checkpoint: Some("snapshot".into()),
+                })
+            }),
+            claim,
+            rx,
+            None,
+        ),
+    )
+    .await
+    .unwrap();
+    let mut store = store.lock().unwrap();
+    let view = store.view(None, Quota::Unknown, true).unwrap();
+    assert_eq!(view.runs[0].error.as_deref(), Some("night_deadline"));
+    assert_eq!(get(&store, id).status, "interrupted");
+    assert!(store.claim(5_000, Quota::Available).unwrap().is_none());
+}
+
 #[tokio::test]
 async fn required_checkpoint_failure_never_invokes_executor() {
     let mut store = memory();
@@ -351,6 +499,7 @@ async fn required_checkpoint_failure_never_invokes_executor() {
         }),
         claim,
         rx,
+        None,
     )
     .await;
     assert_eq!(fake.0.load(Ordering::SeqCst), 0);
@@ -386,6 +535,7 @@ async fn managed_executor_records_checkpoint_session_and_result() {
         }),
         claim,
         rx,
+        None,
     )
     .await;
     let guard = store.lock().unwrap();

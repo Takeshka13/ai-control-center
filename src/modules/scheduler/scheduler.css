@@ -54,4 +54,18 @@
   .scheduler-row summary { cursor: pointer; }
   .scheduler-row pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .scheduler-error { color: var(--ds-danger); }
+  .notice-trigger { position: relative; }
+  .notice-trigger > button { padding: .3rem .5rem; }
+  .notice-center {
+    position: fixed;
+    z-index: 5;
+    inset: 3rem 1rem auto auto;
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 4rem);
+    overflow: auto;
+    background: var(--ds-elevated);
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius);
+    box-shadow: 0 .4rem 1rem var(--ds-background);
+  }
 }

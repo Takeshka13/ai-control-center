@@ -112,6 +112,7 @@ struct Shared {
     auth_changed: watch::Sender<()>,
     feed: Mutex<Feed>,
     streams: Arc<Semaphore>,
+    notifier: Arc<RwLock<Option<Arc<crate::notices::Sink>>>>,
 }
 
 struct Inner {
@@ -120,6 +121,7 @@ struct Inner {
     store: Arc<Mutex<Option<Store>>>,
     interval: AtomicU32,
     scheduler: Mutex<Summary>,
+    notifier: Arc<RwLock<Option<Arc<crate::notices::Sink>>>>,
 }
 
 #[derive(Clone)]
@@ -146,6 +148,7 @@ impl Connect {
             store: Arc::new(Mutex::new(store)),
             interval: AtomicU32::new(interval),
             scheduler: Mutex::new(Summary::default()),
+            notifier: Arc::default(),
         }))
     }
 
@@ -256,6 +259,7 @@ impl Connect {
             auth_changed,
             feed: Mutex::new(Feed::new(instance, now_ms())),
             streams: Arc::new(Semaphore::new(8)),
+            notifier: self.0.notifier.clone(),
         });
         lock(&shared.feed).publish(
             None,
@@ -327,6 +331,29 @@ impl Connect {
         if let Some(shared) = self.shared() {
             let mut feed = lock(&shared.feed);
             feed.scheduler(summary);
+            feed.publish(
+                None,
+                None,
+                self.0.interval.load(Ordering::Relaxed),
+                now_ms(),
+                &shared.frames,
+            );
+        }
+    }
+
+    pub fn set_notifier(&self, notifier: Arc<crate::notices::Sink>) {
+        if let Ok(mut slot) = self.0.notifier.write() {
+            *slot = Some(notifier);
+        }
+    }
+
+    pub fn publish_notice(&self, event: crate::notices::MobileNotice) {
+        if !event.kind.mobile() {
+            return;
+        }
+        if let Some(shared) = self.shared() {
+            let mut feed = lock(&shared.feed);
+            feed.notice(event);
             feed.publish(
                 None,
                 None,

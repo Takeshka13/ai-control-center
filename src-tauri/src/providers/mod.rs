@@ -113,6 +113,19 @@ pub struct Limits {
 }
 
 impl Limits {
+    pub(crate) fn scheduler_reset(&self, now: u64) -> Option<u64> {
+        if self.scheduler_state(now) != crate::scheduler::Quota::Exhausted {
+            return None;
+        }
+        [self.primary.as_ref(), self.secondary.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|window| window.used_percent.is_some_and(|used| used >= 100.0))
+            .filter_map(|window| window.resets_at)
+            .filter(|at| *at > now && *at - now <= 900_000)
+            .min()
+    }
+
     pub(crate) fn observed_at(&self) -> u64 {
         self.observed_at
     }
@@ -304,7 +317,7 @@ struct MobileAgent {
     children: Vec<MobileAgent>,
 }
 
-pub(crate) struct MobileEventEvidence {
+pub struct MobileEventEvidence {
     pub key: String,
     pub at: u64,
     pub kind: &'static str,
@@ -510,7 +523,7 @@ impl ProviderSnapshot {
             .map(|tool| (tool.id, tool.process_status, tool.task_status))
     }
 
-    pub(crate) fn mobile_events(&self) -> Vec<MobileEventEvidence> {
+    pub fn mobile_events(&self) -> Vec<MobileEventEvidence> {
         let mut result = Vec::new();
         for tool in &self.tools {
             for session in tool.sessions.iter().flatten() {

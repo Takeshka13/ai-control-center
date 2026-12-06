@@ -25,3 +25,7 @@ The task editor defaults to requiring a checkpoint. The worker validates the reg
 Additive scheduler schema 1 lives alongside settings in the existing SQLite database. It records jobs, statuses, scheduling options, attempts, errors and bounded final output. The schema has no credential fields. Prompts and final responses are stored as local text, so keep credentials out of prompts and task output. The app limits the queue to 250 jobs and history to ten runs per job. The history page displays the latest 80 runs. Deleting a terminal job also deletes its run history after confirmation. A task that another job depends on must be retained until the dependent job is removed or its dependency is edited.
 
 The optional AI Connect frame field contains only scheduler mode and counts of queued, running, completed and failed or interrupted jobs. Prompts, results, errors, project names, paths, session IDs and task IDs stay outside the mobile contract. The phone cannot change the queue.
+
+## Background and night work
+
+The desktop tray can keep authorized work running after the window is hidden. Night Automation adds a local time window, an explicit allowlist, sequential execution, caps and a morning report. A denied or unknown quota never starts a night task. Wake from sleep and real Codex output require their own verification. [Background automation](BACKGROUND_AUTOMATION.md)

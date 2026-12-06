@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/bytes";
 import {
   CircuitBoard,
   Cpu,
@@ -89,9 +90,7 @@ export function Dashboard({
   ) => (metric?.status === "available" ? show(metric.value) : copy.missing);
 
   function bytes(value: number) {
-    return value >= 1024 ** 3
-      ? `${format.number.format(value / 1024 ** 3)} ${copy.gib}`
-      : `${format.number.format(value / 1024 ** 2)} ${copy.mib}`;
+    return formatBytes(value, locale);
   }
 
   function uptime(seconds: number) {
