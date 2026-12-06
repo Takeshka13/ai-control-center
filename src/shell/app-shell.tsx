@@ -30,6 +30,7 @@ import {
 import { Dashboard } from "@/modules/dashboard/dashboard";
 import { messages } from "@/modules/dashboard/messages";
 import { SchedulerPage, SchedulerSummary } from "@/modules/scheduler/scheduler";
+import { PassportPage } from "@/modules/passport/passport";
 import { Settings } from "@/modules/settings/settings";
 import { BackgroundSettings, NotificationCenter, RecentNotices, useBackground } from "@/modules/settings/background";
 import { ProtectionSummary } from "@/modules/timeline/timeline";
@@ -242,6 +243,8 @@ export function AppShell() {
             <TimeMachinePage locale={locale} />
           ) : section === "scheduler" ? (
             <SchedulerPage locale={locale} />
+          ) : section === "passport" ? (
+            <PassportPage locale={locale} />
           ) : section === "settings" ? (
             <div className="scheduler-layout">
               <Settings application={application} />

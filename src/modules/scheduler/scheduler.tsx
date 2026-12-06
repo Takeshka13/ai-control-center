@@ -4,6 +4,8 @@ import { CalendarClock } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { emptyEntry, passport, passportCopy, passportError } from "@/modules/passport/model";
+import { SchedulerContext } from "@/modules/passport/scheduler-context";
 import { sectionHref } from "@/shell/navigation";
 import type { Locale } from "@/state/snapshot";
 import { schedulerCopy } from "./copy";
@@ -65,6 +67,7 @@ export function SchedulerSummary({ locale }: { locale: Locale }) {
 
 export function SchedulerPage({ locale }: { locale: Locale }) {
   const c = schedulerCopy[locale];
+  const pc = passportCopy[locale];
   const [view, setView] = useState<View>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>();
@@ -73,7 +76,8 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   const [filter, setFilter] = useState<JobStatus | "">("");
   const [query, setQuery] = useState("");
   const [month, setMonth] = useState(() => localDateTime(Date.now()).slice(0, 7));
-  const [editor, setEditor] = useState<{ id?: number; input: Input; date: string }>();
+  const [editor, setEditor] = useState<{ id?: number; input: Input; date: string; attach: boolean; attached: boolean }>();
+  const [memoryNotice, setMemoryNotice] = useState<{ id: number; text: string; failed: boolean }>();
   const requestId = useRef(0);
   const committing = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -141,7 +145,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   }
 
   function edit(job?: Job) {
-    setEditor({ id: job?.id, input: job ? { ...job, consentWrite: false } : initial, date: job?.scheduledAt ? localDateTime(job.scheduledAt) : "" });
+    setEditor({ id: job?.id, input: job ? { ...job, consentWrite: false } : initial, date: job?.scheduledAt ? localDateTime(job.scheduledAt) : "", attach: !!job?.passportAttached, attached: !!job?.passportAttached });
     window.requestAnimationFrame(() => nameInput.current?.focus());
   }
 
@@ -151,10 +155,10 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
 
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!editor) return;
+    if (!editor || (editor.attach && !editor.input.passport)) return;
     const submitter = (e.nativeEvent as SubmitEvent).submitter;
     const draft = submitter?.getAttribute("value") === "draft";
-    void mutate("save", { id: editor.id, draft, input: { ...editor.input, scheduledAt: editor.date ? new Date(editor.date).getTime() : null } }, () => setEditor(undefined));
+    void mutate("save", { id: editor.id, draft, input: { ...editor.input, detachPassport: editor.attached && !editor.attach, scheduledAt: editor.date ? new Date(editor.date).getTime() : null } }, () => setEditor(undefined));
   }
 
   function run(job: Job) {
@@ -178,7 +182,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   }
 
   function row(job: Job) {
-    const canEdit = editable.has(job.status);
+    const canEdit = editable.has(job.status) || (job.passportChanged && (job.status === "failed" || job.status === "interrupted"));
     const retry = job.status === "failed" || job.status === "interrupted";
     const project = projects.find(({ id }) => id === job.project);
     const dependency = view?.jobs.find(({ id }) => id === job.dependency);
@@ -188,11 +192,12 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <span className="scheduler-meta">{c.statuses[job.status]} · {project?.name ?? c.project} · {c.priorities[job.priority]} · {c[job.access]}{job.scheduledAt ? ` · ${showDate(job.scheduledAt, locale)}` : ""}</span>
         {dependency && <span className="scheduler-meta">{c.dependency} «{dependency.name}»</span>}
         {job.description && <p>{job.description}</p>}
+        {job.passportAttached && <p className="scheduler-meta">{job.passportChanged ? pc.staleAttachment : pc.attached}</p>}
       </div>
       <div className="scheduler-actions">
         {canEdit && <Button disabled={busy} onClick={() => edit(job)}>{c.edit}</Button>}
-        {(retry || (canEdit && job.status !== "draft")) && <Button disabled={busy || !view?.executorAvailable || view.quotaState === "exhausted" || view.settings.paused} onClick={() => run(job)}>{retry ? c.retry : c.run}</Button>}
-        {canEdit && <Button disabled={busy} onClick={() => void mutate("cancel", { id: job.id })}>{c.cancel}</Button>}
+        {(retry || (canEdit && job.status !== "draft")) && <Button disabled={busy || job.passportChanged || !view?.executorAvailable || view.quotaState === "exhausted" || view.settings.paused} onClick={() => run(job)}>{retry ? c.retry : c.run}</Button>}
+        {editable.has(job.status) && <Button disabled={busy} onClick={() => void mutate("cancel", { id: job.id })}>{c.cancel}</Button>}
         {job.status === "running" && <Button disabled={busy} onClick={() => void mutate("stop", { id: job.id })}>{c.stop}</Button>}
         {(retry || job.status === "completed" || job.status === "cancelled") && <Button disabled={busy} onClick={() => {
           if (window.confirm(c.confirmRemove)) void mutate("remove", { id: job.id });
@@ -206,7 +211,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
 
   return <div className="scheduler-layout">
     <SchedulerSummary locale={locale} />
-    {error !== undefined && <p className="scheduler-error" role="alert">{errorText(c, error)}</p>}
+    {error !== undefined && <p className="scheduler-error" role="alert">{typeof error === "string" && error.startsWith("passport_") ? passportError(locale, error) : errorText(c, error)}</p>}
     <Panel className="scheduler-panel">
       <h2>{c.options}</h2>
       <p>{c.note}</p>
@@ -233,7 +238,9 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
       {!projects.length && <p>{c.noProjects} <a href={sectionHref("time-machine")}>AI TimeMachine</a></p>}
       <form className="scheduler-form" onSubmit={save}>
         <label>{c.name}<input ref={nameInput} value={editor.input.name} maxLength={100} required onChange={(e) => field("name", e.target.value)} /></label>
-        <label>{c.project}<select required value={editor.input.project} onChange={(e) => field("project", e.target.value)}>
+        <label>{c.project}<select required value={editor.input.project} onChange={(e) => {
+          setEditor({ ...editor, input: { ...editor.input, project: e.target.value, passport: undefined } });
+        }}>
           <option value="">{c.selectProject}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
         <label>{c.tool}<select value="codex" onChange={() => field("tool", "codex")}><option value="codex">Codex (App Server)</option></select></label>
@@ -254,13 +261,16 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <label>{c.timeout}<input type="number" min={1} max={60} required value={editor.input.timeoutMinutes} onChange={(e) => field("timeoutMinutes", e.target.valueAsNumber || 0)} /></label>
         <label className="scheduler-wide">{c.description}<textarea rows={2} maxLength={800} value={editor.input.description} onChange={(e) => field("description", e.target.value)} /></label>
         <label className="scheduler-wide">{c.prompt}<textarea rows={4} maxLength={5400} value={editor.input.prompt} onChange={(e) => field("prompt", e.target.value)} /></label>
+        <SchedulerContext key={`${editor.id ?? "new"}:${editor.input.project}`} project={editor.input.project} locale={locale} attached={editor.attached} enabled={editor.attach}
+          changeEnabled={(attach) => setEditor((current) => current && ({ ...current, attach }))}
+          approve={(approval) => field("passport", approval)} />
         <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.checkpoint} disabled={editor.input.access === "workspaceWrite"} onChange={(e) => field("checkpoint", e.target.checked)} /> {c.checkpoint}</span></label>
         {editor.input.access === "workspaceWrite" && <label className="scheduler-wide"><span><input required type="checkbox" checked={editor.input.consentWrite} onChange={(e) => field("consentWrite", e.target.checked)} /> {c.consentWrite}</span></label>}
         <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.automatic} onChange={(e) => field("automatic", e.target.checked)} /> {c.automaticJob}</span></label>
         <label>{c.retries}<input type="number" min={0} max={2} required disabled={editor.input.access === "workspaceWrite"} value={editor.input.retries} onChange={(e) => field("retries", e.target.valueAsNumber || 0)} /></label>
         <div className="scheduler-actions scheduler-wide">
-          <Button type="submit" disabled={busy || !editor.input.prompt.trim()}>{c.save}</Button>
-          <Button type="submit" value="draft" disabled={busy}>{c.draft}</Button>
+          <Button type="submit" disabled={busy || !editor.input.prompt.trim() || (editor.attach && !editor.input.passport)}>{c.save}</Button>
+          <Button type="submit" value="draft" disabled={busy || (editor.attach && !editor.input.passport)}>{c.draft}</Button>
           <Button type="button" disabled={busy} onClick={() => setEditor(undefined)}>{c.close}</Button>
         </div>
       </form>
@@ -290,9 +300,22 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
           {r.turn && <p>{c.turn} {r.turn} · {c.events} {r.events}</p>}
           {r.model && <p>{c.model} {r.model}</p>}
           {r.totalTokens !== null && <p>{c.tokens} {r.totalTokens.toLocaleString(locale)}</p>}
+          {r.tokens && <><p>{pc.counters}</p><dl className="scheduler-tallies">{(Object.keys(pc.counts) as (keyof typeof pc.counts)[]).map((key) => <div key={key}>
+            <dt>{pc.counts[key]}</dt><dd>{r.tokens?.[key]?.toLocaleString(locale) ?? "—"}</dd>
+          </div>)}</dl></>}
           {r.checkpoint && <p>{c.savedCheckpoint} {r.checkpoint}</p>}
-          {r.error && <p>{errorText(c, r.error)}</p>}
-          {r.result && <><h3>{c.result}</h3><pre>{r.result}</pre></>}
+          {r.error && <p>{r.error.startsWith("passport_") ? passportError(locale, r.error) : errorText(c, r.error)}</p>}
+          {r.result && <><h3>{c.result}</h3><pre>{r.result}</pre>
+            <Button onClick={() => {
+              const job = view.jobs.find(({ id }) => id === r.job);
+              if (!job || !r.result || !window.confirm(pc.confirmRun)) return;
+              void passport(job.project, "saveEntry", { entry: {
+                ...emptyEntry, title: `Codex #${r.id}`, body: r.result, category: "history", state: "review", source: `Scheduler #${r.id}`,
+              } }).then(() => setMemoryNotice({ id: r.id, text: pc.saved, failed: false }),
+                (reason: unknown) => setMemoryNotice({ id: r.id, text: passportError(locale, reason), failed: true }));
+            }}>{pc.saveRun}</Button>
+            {memoryNotice?.id === r.id && <p role={memoryNotice.failed ? "alert" : "status"}>{memoryNotice.text}</p>}
+          </>}
           {r.comparison && <ComparisonSummary comparison={r.comparison} locale={locale} />}
         </details>
       </li>)}</ul> : <p>{c.noRuns}</p>)}

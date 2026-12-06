@@ -352,5 +352,7 @@ async fn mobile_frame_is_versioned_filtered_and_retains_original_measurement_tim
         json!({ "status": "available", "value": 123 })
     );
     assert!(!wire.contains("private-") && wire.len() <= feed::MAX_FRAME);
+    assert!(next.get("passport").is_none());
+    assert!(next.get("memory").is_none());
     service.stop().await;
 }

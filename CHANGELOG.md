@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- Added AI Passport with per-project memory, local full-text search, reviewed file imports, handoff and portable context export.
+- Added optional Scheduler context attachments with explicit consent and reapproval after edits.
+- Added input, cached input, output and reasoning token counters for new managed Codex runs when reported.
+
+## 0.2.0-rc.1
 
 - Added the persistent AI Scheduler queue, calendar, managed read-only Codex sessions and TimeMachine preparation.
 - Added the Windows tray, single-instance window restoration, per-user sign-in startup and opt-in background operation.

@@ -23,6 +23,97 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub fn passport_project(&self, id: &str) -> bool {
+        self.project(id).is_ok()
+    }
+
+    pub fn passport_document(
+        &self,
+        id: &str,
+        path: &Path,
+    ) -> crate::passport::Result<(String, String)> {
+        use std::io::Read;
+        let project = self.project(id).map_err(|_| "passport_project")?;
+        let root = Self::root(&project).map_err(|_| "passport_project")?;
+        let parent = path.parent().ok_or("passport_file")?;
+        let _parent = platform::Directory::open(parent).map_err(|_| "passport_file")?;
+        let file = platform::regular(path, false).map_err(|_| "passport_file")?;
+        let canonical = path.canonicalize().map_err(|_| "passport_file")?;
+        let same = platform::regular(&canonical, false)
+            .and_then(|current| Ok(platform::identity(&file)? == platform::identity(&current)?))
+            .map_err(|_| "passport_file")?;
+        if !same {
+            return Err("passport_file");
+        }
+        let root_path = root.path.canonicalize().map_err(|_| "passport_project")?;
+        let relative = canonical
+            .strip_prefix(root_path)
+            .map_err(|_| "passport_file")?;
+        let source = relative.to_str().ok_or("passport_file")?.replace('\\', "/");
+        let lower = source.to_ascii_lowercase();
+        if lower.contains(':')
+            || lower.split('/').any(|part| {
+                part.starts_with(".env")
+                    || part.starts_with("id_")
+                    || [
+                        ".git",
+                        ".ssh",
+                        ".gnupg",
+                        ".aws",
+                        "secrets",
+                        "credentials",
+                        "cookies",
+                        "node_modules",
+                    ]
+                    .contains(&part)
+                    || part.starts_with("secret")
+                    || part.contains("password")
+                    || part.contains("private_key")
+            })
+            || !matches!(
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .as_deref(),
+                Some("md" | "markdown" | "txt" | "mdc")
+            ) && lower.rsplit('/').next() != Some(".cursorrules")
+        {
+            return Err("passport_file");
+        }
+        let mut bytes = Vec::new();
+        file.take(crate::passport::MAX_DOCUMENT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "passport_file")?;
+        if bytes.len() > crate::passport::MAX_DOCUMENT || bytes.contains(&0) {
+            return Err("passport_file");
+        }
+        let text = String::from_utf8(bytes).map_err(|_| "passport_file")?;
+        Ok((source, text.trim_start_matches('\u{feff}').to_owned()))
+    }
+
+    pub fn passport_export(
+        directory: &Path,
+        file: &str,
+        content: &str,
+    ) -> crate::passport::Result<()> {
+        use std::io::Write;
+        let _directory = platform::Directory::open(directory).map_err(|_| "passport_file")?;
+        let path = directory.join(file);
+        let mut output = tempfile::NamedTempFile::new_in(directory).map_err(|_| "passport_file")?;
+        output
+            .write_all(content.as_bytes())
+            .and_then(|_| output.as_file().sync_all())
+            .map_err(|_| "passport_file")?;
+        output.persist_noclobber(path).map_err(|error| {
+            if error.error.kind() == io::ErrorKind::AlreadyExists {
+                "passport_file_exists"
+            } else {
+                "passport_file"
+            }
+        })?;
+        Ok(())
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         fs::create_dir_all(path)?;
         let path = path.canonicalize()?;
@@ -702,6 +793,39 @@ fn git_head(root: &Path) -> Option<String> {
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn passport_import_rejects_outside_files_links_and_sensitive_names_and_export_refuses_overwrite(
+    ) {
+        let (temp, root, timeline, project) = fixture();
+        let doc = root.join("AGENTS.md");
+        let secret = root.join(".env.md");
+        let outside = temp.path().join("outside.md");
+        std::fs::write(&doc, "# Reviewed text").unwrap();
+        std::fs::write(&secret, "blocked by name").unwrap();
+        std::fs::write(&outside, "outside").unwrap();
+        let imported = timeline.passport_document(&project, &doc).unwrap();
+        assert_eq!(imported, ("AGENTS.md".into(), "# Reviewed text".into()));
+        assert_eq!(
+            timeline.passport_document(&project, &secret),
+            Err("passport_file")
+        );
+        assert_eq!(
+            timeline.passport_document(&project, &outside),
+            Err("passport_file")
+        );
+        let alias = root.join("alias.md");
+        std::fs::hard_link(&outside, &alias).unwrap();
+        assert_eq!(
+            timeline.passport_document(&project, &alias),
+            Err("passport_file")
+        );
+        assert_eq!(
+            Timeline::passport_export(&root, "AGENTS.md", "replacement"),
+            Err("passport_file_exists")
+        );
+        assert_eq!(std::fs::read_to_string(doc).unwrap(), "# Reviewed text");
+    }
+
     use super::*;
 
     #[test]

@@ -15,7 +15,7 @@ const EVENT: &str = "acc://timeline/progress";
 
 #[derive(Clone)]
 pub struct Machine {
-    timeline: Arc<Mutex<Option<Timeline>>>,
+    pub(crate) timeline: Arc<Mutex<Option<Timeline>>>,
     observations: SyncSender<Message>,
     worker: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     stopping: Arc<AtomicBool>,
@@ -318,7 +318,7 @@ pub async fn timeline_pick_folder(
         0
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) = pick(owner)? else {
+        let Some(path) = pick(owner, true)? else {
             return Ok(Value::Null);
         };
         let mut slot = store.lock().map_err(|_| "unavailable")?;
@@ -329,7 +329,7 @@ pub async fn timeline_pick_folder(
 }
 
 #[cfg(windows)]
-fn pick(owner: isize) -> Result<Option<PathBuf>, &'static str> {
+pub(crate) fn pick(owner: isize, folders: bool) -> Result<Option<PathBuf>, &'static str> {
     use windows::Win32::{
         Foundation::HWND,
         System::Com::{
@@ -337,8 +337,8 @@ fn pick(owner: isize) -> Result<Option<PathBuf>, &'static str> {
             COINIT_APARTMENTTHREADED,
         },
         UI::Shell::{
-            FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-            FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+            FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+            FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
         },
     };
     unsafe {
@@ -349,7 +349,14 @@ fn pick(owner: isize) -> Result<Option<PathBuf>, &'static str> {
             let dialog: IFileOpenDialog =
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
             dialog.SetOptions(
-                dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST,
+                dialog.GetOptions()?
+                    | (if folders {
+                        FOS_PICKFOLDERS
+                    } else {
+                        FOS_FILEMUSTEXIST
+                    })
+                    | FOS_FORCEFILESYSTEM
+                    | FOS_PATHMUSTEXIST,
             )?;
             if let Err(error) = dialog.Show(Some(HWND(owner as *mut _))) {
                 if error.code().0 as u32 == 0x8007_04c7 {
@@ -368,6 +375,6 @@ fn pick(owner: isize) -> Result<Option<PathBuf>, &'static str> {
 }
 
 #[cfg(not(windows))]
-fn pick(_: isize) -> Result<Option<PathBuf>, &'static str> {
+pub(crate) fn pick(_: isize, _: bool) -> Result<Option<PathBuf>, &'static str> {
     Err("windows_only")
 }

@@ -6,7 +6,7 @@
 | AI Task Manager | Passive tool discovery, Codex session and task metadata, resources and observed usage. |
 | AI TimeMachine | Local checkpoints, file comparisons, protective snapshots and journaled restore. Optional checkpoints on observed Codex activity. |
 | AI Scheduler | Local persistent queue, calendar and managed Codex turns in read-only or explicitly authorized workspace-write mode. Additional executors, recurring schedules and interactive elevation are future work. |
-| AI Passport | Record model, agent and provider capabilities. |
+| AI Passport | Project passports, searchable local memory, import and portable context, handoff and explicit Scheduler attachments. |
 | AI Doctor | Diagnose configuration, connectivity and resource issues. |
 | AI Guild | Manage agents and their collaboration roles. |
 | AI Game Mode | Manage resource policies for gaming or other foreground workloads. |
@@ -25,4 +25,6 @@
 8. Added AI Scheduler and the persistent queue for v0.2.0 development.
    - 8.2 adds Windows background operation, notification history, night scheduling and reporting. Authenticated real Codex completion remains a release gate.
    - 8.3 verifies both Codex access modes on disposable files and prepares an unsigned local v0.2.0 release candidate.
-9. Add model and agent inventory workflows. Extend AI Connect with trusted HTTPS and notifications, add remaining modules and test Linux and macOS portability.
+9. Implemented project passports and portable context for v0.3.0 development.
+   - 9.1 can add structured import metadata, preset and handoff polish, and optional privacy-reviewed mobile counts.
+10. Future work includes trusted HTTPS for AI Connect, the remaining modules and Linux and macOS portability testing.

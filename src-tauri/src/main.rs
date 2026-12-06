@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod background;
+mod passport_commands;
 mod settings;
 mod state;
 mod timeline_commands;
@@ -305,6 +306,9 @@ fn main() {
             app.manage(monitor);
             app.manage(connect);
             app.manage(machine);
+            app.manage(passport_commands::Passport::new(
+                scheduler_directory.as_deref(),
+            ));
             app.manage(scheduler);
             app.manage(background.clone());
             let tray = background.install_tray();
@@ -335,6 +339,10 @@ fn main() {
             scheduler_next,
             background::background,
             time_machine,
+            passport_commands::passport,
+            passport_commands::passport_pick,
+            passport_commands::passport_import,
+            passport_commands::passport_export,
             timeline_pick_folder
         ])
         .build(context);

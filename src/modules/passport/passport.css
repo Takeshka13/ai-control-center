@@ -1,0 +1,23 @@
+@layer components {
+  .passport-preview {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 22rem;
+    overflow: auto;
+    margin-block: .4rem;
+    padding: .75rem;
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius);
+    background: var(--ds-background);
+  }
+  .passport-details, .passport-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: var(--ds-gap);
+    overflow-wrap: anywhere;
+  }
+  .passport-details dt { color: var(--ds-muted); }
+  .passport-details dd { white-space: pre-wrap; }
+  .passport-group { border: 1px solid var(--ds-border); border-radius: var(--ds-radius); padding: .6rem; min-width: 0; }
+  .passport-group legend { padding-inline: .35rem; }
+}

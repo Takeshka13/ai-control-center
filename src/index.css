@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./themes/palettes.css";
 @import "./modules/scheduler/scheduler.css";
+@import "./modules/passport/passport.css";
 
 @theme inline {
   --color-background: var(--ds-background);

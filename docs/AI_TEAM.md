@@ -2,19 +2,30 @@
 
 Architect is the main Codex agent. Architect owns decisions, edits and verification. The other roles are on-demand FreeLLMAPI consultants.
 
-| Role | Primary | Alternative | Scope |
-|---|---|---|---|
-| Architect | Codex | Main session | Architecture, implementation and verification |
-| Engineer | `qwen3.8-27b` | `qwen3.6-27b` | Rust, Windows APIs and state |
-| Designer | `gpt-oss-20b` | `mistral-small-3.2-24b` | React, accessibility and UX |
-| Integrator | `qwen3.8-27b` (temporary) | `qwen3.5-397b` (original, rate-limited) | AI APIs, MCP and AI Connect. |
-| Inspector | `gpt-oss-120b` | `qwen3.8-27b` | Tests, defensive reviews and diagnostics |
+| Role | Scope |
+|---|---|
+| Architect | Main Codex session, architecture, integration and verification |
+| Engineer | Implementation |
+| Designer | Interface design, accessibility and UX |
+| Integrator | Integration and protocols |
+| Inspector | Independent testing and defensive review |
 
-Use `gpt-oss-20b` for short specialist questions when it can cover them. The alternatives are valid catalogue identifiers and may share capacity with the primary models. Treat the live catalogue and provider responses as availability signals. Send minimal, sanitized context and validate each proposal before applying it.
+Use the live tool's automatic route for external roles. The stage 9 MCP exposes `model: "auto"` and has no model-exclusion parameter. Submit independent tasks and record the model identified by each response. If exclusion becomes available, use it to prefer different models. Repeat only when a transient error has a plausible recovery path, for up to three attempts under Retry-After and quota limits. Stop on confirmed general unavailability. Detailed model names in the historical record describe those calls only.
+
+## Stage 9
+
+| Role | AUTO task | Requests | Reported model and usage |
+|---|---|---:|---|
+| Engineer | SQLite search, bounded assembly and consistency checks | 1 | HTTP 502 across six upstream routes. Model and token usage unreported. |
+| Designer | Accessible memory editor and consent flow | 1 | HTTP 502 across six upstream routes. Model and token usage unreported. |
+| Integrator | Scheduler attachment and invalidation design | 1 | HTTP 502 across four upstream routes. Model and token usage unreported. |
+| Inspector | Import and export privacy tests | 1 | HTTP 502 across eleven upstream routes. Model and token usage unreported. |
+
+The health diagnostic confirmed cooldowns and unavailable routes across providers. Architect continued locally. There were zero model responses to integrate.
 
 ## Stage 1 profile checks
 
-On 2026-12-05, the MCP catalogue returned 40 available entries and contained all primary and alternative model IDs above. Four synthetic specialist prompts used a 1,024-token output budget each. Measurements are elapsed tool-call times. Output counters include reasoning where the provider reports it.
+On 2026-12-05, the MCP catalogue returned 40 entries. Four synthetic specialist prompts used a 1,024-token output budget each. Measurements are elapsed tool-call times. Output counters include reasoning where the provider reports it.
 
 | Role | Result | Elapsed | Input / output tokens | Assessment |
 |---|---|---:|---:|---|

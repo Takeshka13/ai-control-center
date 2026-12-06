@@ -1,3 +1,5 @@
+import type { Approval } from "@/modules/passport/model";
+
 export type Mode = "manual" | "automatic" | "night" | "paused" | "unavailable";
 export type Summary = {
   status: Mode;
@@ -29,9 +31,11 @@ export type Input = {
   timeoutMinutes: number;
   access: "readOnly" | "workspaceWrite";
   consentWrite: boolean;
+  passport?: Approval;
+  detachPassport?: boolean;
 };
 
-export type Job = Omit<Input, "consentWrite"> & { id: number; status: JobStatus; updatedAt: number };
+export type Job = Omit<Input, "consentWrite" | "passport" | "detachPassport"> & { id: number; status: JobStatus; updatedAt: number; passportAttached: boolean; passportChanged: boolean };
 export type Comparison = {
   project: string; checkpoint: string;
   changes: { added: number; changed: number; removed: number; files: [string, string][]; truncated: boolean } | null;
@@ -50,6 +54,7 @@ export type Run = {
   events: number;
   model: string | null;
   totalTokens: number | null;
+  tokens: { inputTokens: number | null; cachedInputTokens: number | null; outputTokens: number | null; reasoningOutputTokens: number | null } | null;
   comparison: Comparison | null;
 };
 export type Settings = { enabled: boolean; paused: boolean; concurrency: number };
