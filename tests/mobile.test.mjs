@@ -5,8 +5,17 @@ import {
   isStale,
   newer,
   parseFrame,
+  readPairingCode,
   readEvents,
 } from "../mobile/connection.ts";
+
+test("only pairing fragments with a valid invitation trigger a new pairing", () => {
+  const code = "A".repeat(43);
+  assert.equal(readPairingCode(`#pair=${code}`), code);
+  assert.equal(readPairingCode("#pair=expired"), null);
+  assert.equal(readPairingCode("#overview"), null);
+  assert.equal(readPairingCode(""), null);
+});
 
 const frame = {
   schemaVersion: 1,

@@ -12,7 +12,6 @@ type Device = {
   pairedAt: number;
   lastSeenAt: number;
   connected: boolean;
-  revoked: boolean;
 };
 type Pending = { id: string; verification: string; requestedAt: number };
 type ConnectStatus = {
@@ -57,13 +56,16 @@ const copy = {
     approve: "Approve",
     decline: "Decline",
     devices: "Devices",
-    empty: "No paired devices",
+    empty: "No connected devices",
     live: "Streaming",
     dormant: "Not streaming",
-    revoked: "Revoked",
     lastSeen: "Last activity",
     revoke: "Revoke access",
-    revokeAll: "End all sessions",
+    revokeAll: "Revoke access for all devices",
+    revokeAllPrompt:
+      "All devices will need to pair again. Revoke their access?",
+    confirmRevokeAll: "Confirm revocation",
+    cancel: "Cancel",
     diagnostics: "Connection diagnostics",
     networkHelp:
       "Connect both devices to the same Wi-Fi and select the interface for that network. If the address does not load, check network isolation and Windows Firewall for this app.",
@@ -105,13 +107,16 @@ const copy = {
     approve: "Подтвердить",
     decline: "Отклонить",
     devices: "Устройства",
-    empty: "Нет сопряжённых устройств",
+    empty: "Нет подключённых устройств",
     live: "Получает данные",
     dormant: "Нет потока",
-    revoked: "Доступ отозван",
     lastSeen: "Последняя активность",
     revoke: "Отозвать доступ",
-    revokeAll: "Завершить все сессии",
+    revokeAll: "Отозвать доступ у всех устройств",
+    revokeAllPrompt:
+      "Всем устройствам потребуется новое сопряжение. Отозвать доступ?",
+    confirmRevokeAll: "Подтвердить отзыв",
+    cancel: "Отмена",
     diagnostics: "Диагностика подключения",
     networkHelp:
       "Подключите оба устройства к одной сети Wi-Fi и выберите её интерфейс. Если адрес не открывается, проверьте изоляцию устройств в сети и правила брандмауэра Windows для приложения.",
@@ -201,6 +206,7 @@ export function ConnectPage({
   const [portChoice, setPort] = useState<string>();
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
   const [error, setError] = useState<string>();
   const [pairing, setPairing] = useState<Pairing>();
   const [copied, setCopied] = useState(false);
@@ -485,50 +491,71 @@ export function ConnectPage({
               >
                 <code>#{item.id.slice(0, 8)}</code>
                 <Status tone={item.connected ? "success" : "neutral"}>
-                  {item.revoked
-                    ? c.revoked
-                    : item.connected
-                      ? c.live
-                      : c.dormant}
+                  {item.connected ? c.live : c.dormant}
                 </Status>
                 <span className="text-muted-foreground">
                   {c.lastSeen} {date.format(item.lastSeenAt)}
                 </span>
-                {!item.revoked && (
-                  <Button
-                    className={button}
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(() => command("revoke_connect", { id: item.id }))
-                    }
-                  >
-                    {c.revoke}
-                  </Button>
-                )}
+                <Button
+                  className={button}
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => command("revoke_connect", { id: item.id }))
+                  }
+                >
+                  {c.revoke}
+                </Button>
               </li>
             ))}
           </ul>
         ) : (
           <p className="panel-note">{c.empty}</p>
         )}
-        {status?.running && (
-          <div>
-            <Button
-              className={button}
-              variant="ghost"
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  await command("revoke_connect", { id: null });
-                  setPairing(undefined);
-                })
-              }
-            >
-              {c.revokeAll}
-            </Button>
-          </div>
-        )}
+        {Boolean(
+          status?.devices.length ||
+          status?.pending.length ||
+          status?.inviteAvailable,
+        ) &&
+          (confirmAll ? (
+            <div className="grid gap-2">
+              <p role="status">{c.revokeAllPrompt}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  className={button}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      await command("revoke_connect", { id: null });
+                      setPairing(undefined);
+                      setConfirmAll(false);
+                    })
+                  }
+                >
+                  {c.confirmRevokeAll}
+                </Button>
+                <Button
+                  className={button}
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setConfirmAll(false)}
+                >
+                  {c.cancel}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <Button
+                className={button}
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setConfirmAll(true)}
+              >
+                {c.revokeAll}
+              </Button>
+            </div>
+          ))}
       </Panel>
       <Panel>
         <h2 className="panel-title">{c.diagnostics}</h2>

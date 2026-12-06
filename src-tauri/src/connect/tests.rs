@@ -50,7 +50,7 @@ fn headers(shared: &Shared, method: &str, path: &str) -> String {
     format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nx-acc-client: 1\r\nContent-Type: application/json", shared.host, shared.origin)
 }
 
-async fn pair(service: &Connect, shared: &Shared) -> String {
+async fn approve_claim(service: &Connect, shared: &Shared) -> String {
     let invite = lock(&shared.access).invite(Instant::now()).unwrap();
     let post = headers(shared, "POST", "/api/pair");
     let body = json!({ "code": invite }).to_string();
@@ -64,15 +64,25 @@ async fn pair(service: &Connect, shared: &Shared) -> String {
     let pending = service.status().pending.pop().unwrap();
     assert_eq!(payload["verification"], pending.verification);
     service.decide(&pending.id, true).unwrap();
-    let response = request(&shared.host, &post, &body).await;
-    code(&response, 204);
-    code(&request(&shared.host, &post, &body).await, 401);
+    body
+}
+
+fn cookie(response: &str) -> &str {
     let cookie = response
         .lines()
         .find_map(|line| line.strip_prefix("set-cookie: "))
         .unwrap();
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
-    cookie.split(';').next().unwrap().to_owned()
+    cookie.split(';').next().unwrap()
+}
+
+async fn pair(service: &Connect, shared: &Shared) -> String {
+    let body = approve_claim(service, shared).await;
+    let post = headers(shared, "POST", "/api/claim");
+    let response = request(&shared.host, &post, &body).await;
+    code(&response, 204);
+    code(&request(&shared.host, &post, &body).await, 401);
+    cookie(&response).to_owned()
 }
 
 #[tokio::test]
@@ -188,20 +198,120 @@ async fn paired_client_reconnects_then_revoke_terminates_stream() {
     })
     .await
     .unwrap();
+    let disconnected = service.status().devices;
+    assert_eq!(disconnected.len(), 1);
+    assert!(!disconnected[0].connected);
+    assert_eq!(
+        lock(&service.0.store)
+            .as_ref()
+            .unwrap()
+            .devices()
+            .unwrap()
+            .len(),
+        1
+    );
     let mut second = stream(&shared, &cookie).await;
     let id = service.status().devices[0].id.clone();
-    service.revoke(Some(&id)).unwrap();
+    service.revoke(Some(id)).await.unwrap();
+    assert!(service.status().devices.is_empty());
+    assert!(lock(&service.0.store)
+        .as_ref()
+        .unwrap()
+        .devices()
+        .unwrap()
+        .is_empty());
     let protected = format!(
         "{}\r\nCookie: {cookie}",
         headers(&shared, "GET", "/api/session")
     );
     code(&request(&shared.host, &protected, "").await, 401);
+    let protected_stream = protected.replace("/api/session", "/api/events");
+    code(&request(&shared.host, &protected_stream, "").await, 401);
     tokio::time::timeout(Duration::from_secs(3), second.read_to_end(&mut Vec::new()))
         .await
         .unwrap()
         .unwrap();
     service.stop().await;
-    assert!(service.status().devices[0].revoked);
+    assert!(service.status().devices.is_empty());
+}
+
+#[tokio::test]
+async fn revoke_all_clears_devices_and_serializes_with_approved_claim() {
+    let service = service();
+    service.start_on(local(), 0).await.unwrap();
+    let shared = service.shared().unwrap();
+    let first = pair(&service, &shared).await;
+    let second = pair(&service, &shared).await;
+    let mut streaming = stream(&shared, &first).await;
+    let pending = approve_claim(&service, &shared).await;
+    let claim_headers = headers(&shared, "POST", "/api/claim");
+    let (revocation, claim) = tokio::join!(
+        service.revoke(None),
+        request(&shared.host, &claim_headers, &pending)
+    );
+    revocation.unwrap();
+    for token in [
+        Some(first.as_str()),
+        Some(second.as_str()),
+        claim.starts_with("HTTP/1.1 204").then(|| cookie(&claim)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let protected = format!(
+            "{}\r\nCookie: {token}",
+            headers(&shared, "GET", "/api/session")
+        );
+        code(&request(&shared.host, &protected, "").await, 401);
+    }
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        streaming.read_to_end(&mut Vec::new()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(service.status().devices.is_empty());
+    assert!(service.status().pending.is_empty());
+    service.stop().await;
+    assert!(service.status().devices.is_empty());
+}
+
+#[tokio::test]
+async fn a_revoked_device_stays_deleted_across_restart_and_new_pairing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("connect.sqlite3");
+    let service = Connect::new(Some(&path), 2);
+    service.start_on(local(), 0).await.unwrap();
+    let shared = service.shared().unwrap();
+    let token = pair(&service, &shared).await;
+    let device = service.status().devices.pop().unwrap();
+    let id = device.id.clone();
+    service.revoke(Some(id.clone())).await.unwrap();
+    // Model an activity update from a shutdown that already copied the old record.
+    lock(&service.0.store)
+        .as_ref()
+        .unwrap()
+        .update(&device)
+        .unwrap();
+    service.stop().await;
+    drop(shared);
+    drop(service);
+    let service = Connect::new(Some(&path), 2);
+    assert!(service.status().devices.is_empty());
+    service.start_on(local(), 0).await.unwrap();
+    let shared = service.shared().unwrap();
+    let replacement = pair(&service, &shared).await;
+    assert_ne!(replacement, token);
+    assert_ne!(service.status().devices[0].id, id);
+    let protected = format!(
+        "{}\r\nCookie: {token}",
+        headers(&shared, "GET", "/api/session")
+    );
+    code(&request(&shared.host, &protected, "").await, 401);
+    service.stop().await;
+    service.revoke(None).await.unwrap();
+    assert!(service.status().devices.is_empty());
 }
 
 #[tokio::test]

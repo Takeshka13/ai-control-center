@@ -10,7 +10,7 @@ The installers are configured to download Microsoft's WebView2 bootstrapper if t
 
 The standalone release checks WebView2 before opening the main window and displays installation guidance if the runtime is unavailable.
 
-The current packaging uses `src-tauri/icons/icon.ico` and `src-tauri/icons/icon.png`. When the approved artwork arrives, replace those configured assets and regenerate the existing `mobile/public/icon-192.png` and `icon-512.png` before rebuilding. Set real Windows signing credentials in the release environment when available.
+The approved source artwork lives in `branding/`. Tauri uses `acc-icon.ico` for the Windows executable, window, NSIS installer and the MSI product and shortcut icon. The MSI wizard also uses a banner sized from the approved icon. The mobile browser and PWA use the generated sizes under `mobile/public/`. Set real Windows signing credentials in the release environment when available.
 
 Maintainers can build both installers locally with `npm run tauri build -- --target x86_64-pc-windows-msvc --bundles nsis,msi`. The output is under `src-tauri/target/x86_64-pc-windows-msvc/release` and its `bundle` directory.
 

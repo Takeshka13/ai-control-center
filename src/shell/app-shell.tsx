@@ -6,7 +6,6 @@ import {
   Gamepad2,
   HeartPulse,
   History,
-  Layers3,
   LayoutDashboard,
   ListTodo,
   PanelLeftClose,
@@ -17,6 +16,7 @@ import {
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
+import brandIcon from "../../branding/acc-icon.png";
 import { version } from "../../src-tauri/tauri.conf.json";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -115,9 +115,13 @@ export function AppShell() {
       </Button>
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <span className="brand-mark">
-            <Layers3 size={19} aria-hidden="true" />
-          </span>
+          <img
+            className="brand-mark"
+            src={brandIcon}
+            width={32}
+            height={32}
+            alt=""
+          />
           <span className="rail-label">AI Control Center</span>
         </div>
         <nav

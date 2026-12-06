@@ -200,20 +200,24 @@ async fn claim(State(shared): State<Arc<Shared>>, Json(body): Json<ClaimRequest>
     }
 }
 
-fn authorized(shared: &Shared, headers: &HeaderMap) -> Result<Hash, StatusCode> {
+fn session_key(headers: &HeaderMap) -> Result<Hash, StatusCode> {
     let cookie = single_header(headers, "cookie").ok_or(StatusCode::UNAUTHORIZED)?;
     let mut tokens = cookie
         .split(';')
         .filter_map(|entry| entry.trim().strip_prefix("acc_session="));
-    let key = tokens
+    tokens
         .next()
         .and_then(auth::hash)
         .filter(|_| tokens.next().is_none())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+fn authorized(shared: &Shared, headers: &HeaderMap) -> Result<(), StatusCode> {
+    let key = session_key(headers)?;
     if !lock(&shared.access).authorized(&key, Instant::now(), now_ms()) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    Ok(key)
+    Ok(())
 }
 
 async fn session(
@@ -257,17 +261,24 @@ async fn events(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    let key = authorized(&shared, &headers)?;
-    let permit = shared
-        .streams
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let key = session_key(&headers)?;
     let changed = shared.auth_changed.subscribe();
     let mut frames = shared.frames.subscribe();
-    if !lock(&shared.access).begin_stream(&key) {
-        return Err(StatusCode::CONFLICT);
-    }
+    let permit = {
+        let mut access = lock(&shared.access);
+        if !access.authorized(&key, Instant::now(), now_ms()) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let permit = shared
+            .streams
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+        if !access.begin_stream(&key) {
+            return Err(StatusCode::CONFLICT);
+        }
+        permit
+    };
     let live = Live {
         shared,
         key,

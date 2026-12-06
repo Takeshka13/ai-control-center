@@ -1,5 +1,10 @@
 import type { Metric } from "../src/state/telemetry";
 
+export function readPairingCode(fragment: string) {
+  const code = new URLSearchParams(fragment.replace(/^#/, "")).get("pair");
+  return code && /^[A-Za-z0-9_-]{43}$/.test(code) ? code : null;
+}
+
 type Bytes = { usedBytes: Metric<number>; totalBytes: Metric<number> };
 export type Tokens = {
   input: number | null;

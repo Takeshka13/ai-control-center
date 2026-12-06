@@ -159,10 +159,11 @@ impl Connect {
 
     pub fn status(&self) -> ConnectStatus {
         let shared = self.shared();
-        let (invite_available, pending, live) = shared
-            .as_ref()
-            .map(|shared| {
-                let mut access = lock(&shared.access);
+        // Pairing, revocation and status all observe the same access -> store lock order.
+        let mut access = shared.as_ref().map(|shared| lock(&shared.access));
+        let (invite_available, pending, live) = access
+            .as_mut()
+            .map(|access| {
                 access.prune(Instant::now());
                 (access.has_invite(), access.pending(), access.devices())
             })
@@ -174,7 +175,7 @@ impl Connect {
             .and_then(|store| store.settings().ok())
             .unwrap_or((None, DEFAULT_PORT));
         let mut devices = live;
-        if let Some(history) = store.as_ref().and_then(|store| store.history().ok()) {
+        if let Some(history) = store.as_ref().and_then(|store| store.devices().ok()) {
             for entry in history {
                 if !devices.iter().any(|device| device.id == entry.id) {
                     devices.push(entry);
@@ -185,7 +186,7 @@ impl Connect {
         ConnectStatus {
             running: shared.is_some(),
             port: shared.as_ref().map(|shared| shared.port),
-            address: shared.map(|shared| shared.origin.clone()),
+            address: shared.as_ref().map(|shared| shared.origin.clone()),
             preferred_ip,
             preferred_port,
             invite_available,
@@ -329,10 +330,17 @@ impl Connect {
         changed.then_some(()).ok_or("expired")
     }
 
-    pub fn revoke(&self, id: Option<&str>) -> Result<(), &'static str> {
+    pub async fn revoke(&self, id: Option<String>) -> Result<(), &'static str> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || service.revoke_locked(id.as_deref()))
+            .await
+            .map_err(|_| "internal")?
+    }
+
+    fn revoke_locked(&self, id: Option<&str>) -> Result<(), &'static str> {
+        let _lifecycle = self.0.lifecycle.blocking_lock();
         if let Some(shared) = self.shared() {
             let mut access = lock(&shared.access);
-            let devices = access.devices();
             if let Some(id) = id {
                 access.revoke(id);
             } else {
@@ -341,12 +349,6 @@ impl Connect {
             shared.auth_changed.send_replace(());
             let store = lock(&self.0.store);
             let store = store.as_ref().ok_or("storage")?;
-            for device in devices
-                .iter()
-                .filter(|device| id.is_none_or(|id| id == device.id))
-            {
-                let _ = store.update(device);
-            }
             return store.revoke(id).map_err(|_| "storage");
         }
         lock(&self.0.store)

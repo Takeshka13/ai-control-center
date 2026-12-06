@@ -81,7 +81,12 @@
     font-weight: 650;
     white-space: nowrap;
   }
-  .brand-mark,
+  .brand-mark {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    object-fit: contain;
+  }
   .setting-icon {
     display: grid;
     place-items: center;

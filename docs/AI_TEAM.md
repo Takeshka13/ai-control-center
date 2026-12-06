@@ -60,3 +60,7 @@ Each role tried its primary model, its alternative and automatic routing through
 | Inspector | The router exhausted upstream routes. |
 
 Architect performed the measurements, usability checks and security verification directly. The installer uses Tauri's built-in WiX and NSIS templates.
+
+## Stage 7.1 device revocation review
+
+Inspector's primary `gpt-oss-120b` and fallback `qwen3.8-27b` routes returned HTTP 429. Automatic routing through `freellmapi` returned HTTP 502. The router reported no token counts or review output. Architect implemented and tested the revocation changes directly.

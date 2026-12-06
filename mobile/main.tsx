@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Status } from "@/components/ui/status";
 import { isTheme, themeIds, themeLabel, type Theme } from "@/themes/registry";
 import { useTheme } from "@/themes/use-theme";
-import { isStale, type Agent, type Tokens, type Tool } from "./connection";
+import {
+  isStale,
+  readPairingCode,
+  type Agent,
+  type Tokens,
+  type Tool,
+} from "./connection";
 import { shortRequest, useMonitor } from "./use-monitor";
 
 const translations = {
@@ -152,8 +158,12 @@ const names: Record<string, string> = {
   cline: "Cline",
   "free-llm-api": "FreeLLMAPI",
 };
-const invite = new URLSearchParams(location.hash.slice(1)).get("pair");
+const invite = readPairingCode(location.hash);
 if (location.hash) history.replaceState(null, "", location.pathname);
+window.addEventListener("hashchange", () => {
+  // A new pairing in the same tab must discard the previous stream and pending claim.
+  if (readPairingCode(location.hash)) window.location.reload();
+});
 const secure = location.protocol === "https:";
 if (window.isSecureContext && "serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);

@@ -10,3 +10,5 @@
 - Hardened TimeMachine rollback against concurrent replacement by checking the published file's Windows identity. Extended default exclusions for known AI credential files.
 - Prepared Windows x64 release packaging, contributor documentation and automated checks.
 - Added a bilingual startup message when WebView2 Runtime is unavailable.
+- Integrated the approved AI Control Center artwork across Windows packaging, the desktop shell, mobile icons and the READMEs.
+- AI Connect now removes revoked devices from the interface and SQLite, including records from earlier versions.

@@ -30,8 +30,10 @@
     "targets": ["nsis", "msi"],
     "licenseFile": "../LICENSE",
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installerIcon": "../branding/acc-icon.ico" },
+      "wix": { "bannerPath": "../branding/acc-wix-banner.bmp" }
     },
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "icon": ["../branding/acc-icon.ico", "../branding/acc-icon.png"]
   }
 }

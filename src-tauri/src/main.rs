@@ -123,10 +123,7 @@ async fn revoke_connect(
     connect: State<'_, Connect>,
     id: Option<String>,
 ) -> Result<(), &'static str> {
-    let connect = (*connect).clone();
-    tauri::async_runtime::spawn_blocking(move || connect.revoke(id.as_deref()))
-        .await
-        .map_err(|_| "internal")?
+    connect.revoke(id).await
 }
 
 fn open_settings(app: &AppHandle) -> Result<SettingsStore, Box<dyn std::error::Error>> {

@@ -1,5 +1,10 @@
 # AI Control Center
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/acc-logo-on-light.svg">
+  <img src="branding/acc-logo.png" alt="AI Control Center" height="112">
+</picture>
+
 **PowerToys for the AI Era.**
 
 [Русский](README.ru.md)

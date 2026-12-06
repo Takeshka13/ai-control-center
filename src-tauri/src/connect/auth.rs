@@ -45,7 +45,6 @@ pub struct DeviceView {
     pub paired_at: u64,
     pub last_seen_at: u64,
     pub connected: bool,
-    pub revoked: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -223,7 +222,6 @@ impl Access {
             paired_at: wall,
             last_seen_at: wall,
             connected: false,
-            revoked: false,
         };
         self.pending.remove(&digest);
         self.devices.insert(

@@ -2,6 +2,8 @@ fn main() {
     let mobile = std::path::Path::new("../dist-mobile");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
     println!("cargo:rerun-if-changed={}", mobile.display());
+    println!("cargo:rerun-if-changed=../branding/acc-icon.ico");
+    println!("cargo:rerun-if-changed=../branding/acc-icon.png");
     let mut assets = Vec::new();
     collect_assets(mobile, mobile, &out, &mut assets);
     assets.sort();
