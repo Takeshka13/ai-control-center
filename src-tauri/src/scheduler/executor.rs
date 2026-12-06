@@ -298,7 +298,7 @@ impl Session {
             Err(error) => return Err(error),
         }
         let mut turn = turn_request(&id, &input.prompt);
-        if let Some(context) = report.passport_context().map_err(|code| Failure {
+        if let Some(context) = report.passport_dispatch(input).map_err(|code| Failure {
             status: "requiresConfirmation",
             code,
         })? {

@@ -5,10 +5,13 @@ import { Panel } from "@/components/ui/panel";
 import { sectionHref } from "@/shell/navigation";
 import type { Locale } from "@/state/snapshot";
 import { Builder } from "./builder";
+import { CheckpointPicker, type SelectedCheckpoint } from "./checkpoints";
+import { historyLabel, VersionHistory } from "./versions";
 import { cardFields, categories, emptyCard, emptyEntry, levels, passport, passportCopy, passportError, states, type Card, type DocumentReview, type Entry, type Page, type View } from "./model";
 
 type Project = { id: string; name: string };
-const tabs = ["projects", "memory", "builder", "handoff", "transfer"] as const;
+const tabs = ["projects", "memory", "builder", "handoff", "transfer", "versions"] as const;
+const passportLink = () => new URLSearchParams(location.hash.split("?")[1]);
 const date = (time: number, locale: Locale) => new Date(time * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 
 export function PassportPage({ locale }: { locale: Locale }) {
@@ -20,7 +23,7 @@ export function PassportPage({ locale }: { locale: Locale }) {
   useEffect(() => {
     let active = true;
     void invoke<Project[]>("time_machine", { action: { op: "projects" } }).then((rows) => {
-      if (active) { setProjects(rows); setSelected(rows[0]?.id ?? ""); setLoaded(true); }
+      if (active) { setProjects(rows); setSelected(rows.find(({id}) => id===passportLink().get("project"))?.id ?? rows[0]?.id ?? ""); setLoaded(true); }
     }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
   }, []);
@@ -40,7 +43,9 @@ export function PassportPage({ locale }: { locale: Locale }) {
 function ProjectPassport({ project, name, locale }: { project: string; name: string; locale: Locale }) {
   const c = passportCopy[locale];
   const [view, setView] = useState<View | null>();
-  const [tab, setTab] = useState<typeof tabs[number]>("projects");
+  const initialVersion = Number(passportLink().get("version")) || undefined;
+  const [tab, setTab] = useState<typeof tabs[number]>(() => initialVersion ? "versions" : passportLink().has("edit") ? "builder" : "projects");
+  const nameOf = (key: typeof tabs[number]) => key === "versions" ? historyLabel(locale) : c[key];
   const [card, setCard] = useState<Card>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -70,12 +75,12 @@ function ProjectPassport({ project, name, locale }: { project: string; name: str
         <div><dt>{c.updated}</dt><dd>{date(view.updated, locale)}</dd></div>
       </dl>}
       <nav className="scheduler-actions" aria-label="AI Passport">
-        {tabs.map((key) => <Button key={key} aria-pressed={tab === key} variant={tab === key ? "default" : "ghost"} disabled={key !== "projects" && (!view || view.archived)} onClick={() => { setHandoffEntry(undefined); setTab(key); }}>{c[key]}</Button>)}
+        {tabs.map((key) => <Button key={key} aria-pressed={tab === key} variant={tab === key ? "default" : "ghost"} disabled={key !== "projects" && (!view || (view.archived && key !== "versions"))} onClick={() => { setHandoffEntry(undefined); setTab(key); }}>{nameOf(key)}</Button>)}
       </nav>
     </Panel>
     {error && <p className="scheduler-error" role="alert">{error}</p>}
     <Panel className="scheduler-panel">
-      <h2>{c[tab]}</h2>
+      <h2>{nameOf(tab)}</h2>
       {tab === "projects" && <>
         {view === null && <p>{c.noPassport}</p>}
         {card ? <form className="scheduler-form" onSubmit={(e) => { e.preventDefault(); void mutate("save", { card }); }}>
@@ -99,6 +104,8 @@ function ProjectPassport({ project, name, locale }: { project: string; name: str
           </div>}
         </>}
       </>}
+      {tab === "projects" && view && !view.archived && !card && <CheckpointPicker project={project} locale={locale} />}
+      {tab === "versions" && view && <VersionHistory project={project} locale={locale} initial={initialVersion} />}
       {view && !view.archived && tab === "memory" && <Memory project={project} locale={locale} refresh={refresh} />}
       {view && !view.archived && tab === "builder" && <Builder project={project} view={view} locale={locale} refresh={refresh} entry={handoffEntry} />}
       {view && !view.archived && tab === "handoff" && <Handoff project={project} locale={locale} refresh={refresh} build={(id) => { setHandoffEntry(id); setTab("builder"); }} />}
@@ -122,7 +129,7 @@ function Memory({ project, locale, refresh }: { project: string; locale: Locale;
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
-      void passport<Page>(project, "search", filter).then((value) => { if (active) setList(value); },
+      void passport<Page>(project, "searchTitles", filter).then((value) => { if (active) setList(value); },
         (reason: unknown) => { if (active) setError(passportError(locale, reason)); });
     }, 140);
     return () => { active = false; window.clearTimeout(timer); };
@@ -170,16 +177,12 @@ function Memory({ project, locale, refresh }: { project: string; locale: Locale;
     {error && <p role="alert" className="scheduler-error">{error}</p>}
     {list && !list.records.length && <p>{c.empty}</p>}
     <ul>{list?.records.map((record) => <li className="scheduler-row" key={record.id}>
-      <details>
-        <summary>{record.title}</summary>
-        <pre className="passport-preview" tabIndex={0}>{record.body}</pre>
-        {record.source && <p>{c.source}: {record.source}</p>}
-        {record.tags && <p>{c.tags}: {record.tags}</p>}
-      </details>
+      <EntryDetails record={record} project={project} locale={locale} />
       <div className="scheduler-meta">{c.categories[record.category]} · {c.states[record.state]} · {c.levels[record.sensitivity]}{record.pinned ? ` · ${c.pinned}` : ""}{record.updated && ` · ${date(record.updated, locale)}`}</div>
       <div className="scheduler-actions">
-        <Button variant="ghost" disabled={busy} onClick={() => setEdit(record)}>{c.edit}</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => void write("saveEntry", { entry: { ...record, state: record.state === "archived" ? "review" : "archived", share: false } })}>{record.state === "archived" ? c.restore : c.archive}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void passport<Entry>(project,"entry",{id:record.id}).then(setEdit,(reason:unknown) => setError(passportError(locale,reason)))}>{c.edit}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void passport<Entry>(project,"entry",{id:record.id}).then(
+          (entry) => write("saveEntry",{entry:{...entry,state:entry.state==="archived" ? "review" : "archived",share:false}}),(reason:unknown) => setError(passportError(locale,reason)))}>{record.state === "archived" ? c.restore : c.archive}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => { if (window.confirm(c.removeEntry)) void write("deleteEntry", { id: record.id, confirm: true }); }}>{c.delete}</Button>
       </div>
     </li>)}</ul>
@@ -190,6 +193,27 @@ function Memory({ project, locale, refresh }: { project: string; locale: Locale;
   </div>;
 }
 
+function EntryDetails({record,project,locale}:{record:Entry;project:string;locale:Locale}) {
+  const [expanded,setExpanded] = useState(false);
+  const [content,setContent] = useState("");
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    void passport<Entry>(project,"entry",{id:record.id}).then((value) => { if (active) setContent(value.body); },
+      (reason:unknown) => { if (active) setContent(passportError(locale,reason)); });
+    return () => { active=false; };
+  },[expanded,locale,project,record.id,record.updated]);
+  return <details onToggle={(e) => { const opened=e.currentTarget.open; setExpanded(opened); if (!opened) setContent(""); }}>
+    <summary>{record.title}</summary>
+    {expanded && <>
+      <pre className="passport-preview" tabIndex={0}>{content}</pre>
+      {record.source && <p>{passportCopy[locale].source}: {record.source}</p>}
+      {record.tags && <p>{passportCopy[locale].tags}: {record.tags}</p>}
+      {record.category === "handoff" && record.id !== null && <CheckpointPicker project={project} locale={locale} entry={record.id} />}
+    </>}
+  </details>;
+}
+
 function Handoff({ project, locale, refresh, build }: { project: string; locale: Locale; refresh: () => void; build: (id: number) => void }) {
   const c = passportCopy[locale];
   const [title, setTitle] = useState("");
@@ -198,22 +222,27 @@ function Handoff({ project, locale, refresh, build }: { project: string; locale:
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState(false);
   const [share, setShare] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<SelectedCheckpoint[]>([]);
+  const [picker, setPicker] = useState(0);
   return <form className="scheduler-form" onSubmit={(e) => {
     e.preventDefault();
     setBusy(true); setFeedback(""); setError(false);
-    const body = c.handoffFields.map((label, index) => fields[index]?.trim() ? `## ${label}\n\n${fields[index]}` : "").filter(Boolean).join("\n\n");
-    void passport<{id:number}>(project, "saveEntry", { entry: { ...emptyEntry, title, body, category: "handoff", sensitivity:share ? "shareable" : "private", share } }).then(({ id }) => {
-      setTitle(""); setFields([]); setFeedback(c.handoffSaved); refresh();
+    const parts = c.handoffFields.slice(0,-1).map((label, index) => fields[index]?.trim() ? `## ${label}\n\n${fields[index]}` : "").filter(Boolean);
+    if (checkpoints.length) parts.push(`## ${c.handoffFields.at(-1)}\n\n${checkpoints.map(({id,name}) => `- ${name} (${id})`).join("\n")}`);
+    const body = parts.join("\n\n");
+    void passport<{id:number}>(project, "saveHandoff", { checkpoints:checkpoints.map(({id})=>id),entry: { ...emptyEntry, title, body, category: "handoff", sensitivity:share ? "shareable" : "private", share } }).then(({ id }) => {
+      setTitle(""); setFields([]); setCheckpoints([]); setPicker((value)=>value+1); setFeedback(c.handoffSaved); refresh();
       if (share) build(id);
     }, (reason: unknown) => { setError(true); setFeedback(passportError(locale, reason)); }).finally(() => setBusy(false));
   }}>
     <label className="scheduler-wide">{c.title}<input required maxLength={66} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-    {c.handoffFields.map((label, index) => <label key={label}>{label}<textarea rows={2} maxLength={2048} value={fields[index] ?? ""} onChange={(e) => {
+    {c.handoffFields.slice(0,-1).map((label, index) => <label key={label}>{label}<textarea rows={2} maxLength={2048} value={fields[index] ?? ""} onChange={(e) => {
       const value = e.target.value;
       setFields((previous) => Object.assign([...previous], { [index]: value }));
     }} /></label>)}
+    <CheckpointPicker key={picker} project={project} locale={locale} onChange={setCheckpoints} />
     <label className="scheduler-wide"><span><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> {c.share}</span></label>
-    <Button className="justify-self-start" type="submit" disabled={busy || !fields.some((value) => value?.trim())}>{c.save}</Button>
+    <Button className="justify-self-start" type="submit" disabled={busy || (!checkpoints.length && !fields.some((value) => value?.trim()))}>{c.save}</Button>
     {feedback && <p className={error ? "scheduler-error scheduler-wide" : "scheduler-wide"} role={error ? "alert" : "status"}>{feedback}</p>}
   </form>;
 }

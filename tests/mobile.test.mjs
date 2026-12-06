@@ -28,6 +28,13 @@ const frame = {
   events: [],
 };
 
+test("the Passport projection retains only well-formed aggregate counts", () => {
+  const passport = { passports: 1, activeEntries: 3, reviewEntries: 2, updatedAt: 8500 };
+  assert.equal(parseFrame({ ...frame, passport })?.passport, passport);
+  assert.equal(parseFrame({ ...frame, passport: { ...passport, activeEntries: -1 } }), null);
+  assert.equal(parseFrame({ ...frame, passport: { ...passport, updatedAt: "8500" } }), null);
+});
+
 test("mobile feed rejects incompatible frames and duplicate revisions", () => {
   assert.equal(parseFrame({ ...frame, schemaVersion: 9 }), null);
   assert.equal(parseFrame({ ...frame, revision: 0 }), null);

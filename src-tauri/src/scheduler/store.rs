@@ -13,10 +13,14 @@ use std::{
 
 const JOB_COLUMNS: &str = "id,name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at,workspace_write,
     EXISTS(SELECT 1 FROM scheduler_passport WHERE job=j.id),
-    EXISTS(SELECT 1 FROM scheduler_passport a LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
-           WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project))";
-const STALE_PASSPORT: &str = "EXISTS(SELECT 1 FROM scheduler_passport a LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
-    WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project))";
+    EXISTS(SELECT 1 FROM scheduler_passport a
+        LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
+        LEFT JOIN scheduler_context c ON c.job=a.job
+        WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project OR c.version IS NULL))";
+const STALE_PASSPORT: &str = "EXISTS(SELECT 1 FROM scheduler_passport a
+    LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
+    LEFT JOIN scheduler_context c ON c.job=a.job
+    WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project OR c.version IS NULL))";
 const EDITABLE: &str =
     "'draft','queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
 const PENDING: &str = "'queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
@@ -86,6 +90,8 @@ impl Store {
             total INTEGER NOT NULL, details TEXT NOT NULL);",
         ))?;
         passport::migrate(&tx)?;
+        storage(tx.execute("UPDATE scheduler_passport SET body='' WHERE body<>''", []))?;
+        passport::history::prune(&tx, None)?;
         storage(tx.execute("UPDATE scheduler_nights SET stop='restart' WHERE stop IS NULL AND night IN (
             SELECT nr.night FROM scheduler_night_runs nr JOIN scheduler_runs r ON r.id=nr.run WHERE r.ended_at IS NULL
         )", []))?;
@@ -222,30 +228,51 @@ impl Store {
         }
         let job = id.unwrap_or_else(|| tx.last_insert_rowid());
         if let Some(context) = context {
-            storage(tx.execute("INSERT INTO scheduler_passport VALUES(?1,?2,?3,?4,?5)
-                ON CONFLICT(job) DO UPDATE SET project=excluded.project,stamp=excluded.stamp,hash=excluded.hash,body=excluded.body",
-                params![job,input.project,context.stamp,context.hash,context.content]))?;
+            let spec = &input.passport.as_ref().ok_or("passport_confirm")?.spec;
+            let version = passport::history::record(&tx, &input.project, spec, &context)?;
+            storage(tx.execute("INSERT INTO scheduler_passport VALUES(?1,?2,?3,?4,'')
+                ON CONFLICT(job) DO UPDATE SET project=excluded.project,stamp=excluded.stamp,hash=excluded.hash,body=''",
+                params![job,input.project,context.stamp,context.hash]))?;
+            storage(tx.execute("INSERT INTO scheduler_context VALUES(?1,?2,?3,?4)
+                ON CONFLICT(job) DO UPDATE SET version=excluded.version,authorization=excluded.authorization,approved=excluded.approved",
+                params![job,version,authorization(&input,version,&context.hash),now/1000]))?;
         } else if input.detach_passport {
             storage(tx.execute("DELETE FROM scheduler_passport WHERE job=?1", [job]))?;
+            storage(tx.execute("DELETE FROM scheduler_context WHERE job=?1", [job]))?;
         }
         storage(tx.commit())
     }
 
     pub fn passport_context(&self, run: i64) -> Result<Option<String>> {
-        let (stale, stamp, hash, body): (bool,Option<String>,Option<String>,Option<String>) = storage(self.conn.query_row(
-            &format!("SELECT {STALE_PASSPORT},a.stamp,a.hash,a.body FROM scheduler_runs r JOIN scheduler_jobs j ON j.id=r.job
-                      LEFT JOIN scheduler_passport a ON a.job=j.id WHERE r.id=?1 AND r.ended_at IS NULL"),
-            [run], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))))?;
-        if stale {
+        self.passport_dispatch(run, None)
+    }
+
+    pub fn passport_dispatch(&self, run: i64, actual: Option<&JobInput>) -> Result<Option<String>> {
+        let tx = storage(self.conn.unchecked_transaction())?;
+        let (job,stale) = storage(tx.query_row(&format!("SELECT {JOB_COLUMNS},{STALE_PASSPORT}
+            FROM scheduler_jobs j WHERE j.id=(SELECT job FROM scheduler_runs WHERE id=?1 AND ended_at IS NULL)"),
+            [run], |row| Ok((read_job(row)?,row.get::<_,bool>(19)?))))?;
+        if stale || job.status != "running" {
             return Err("passport_changed");
         }
-        if let (Some(stamp), Some(hash), Some(body)) = (stamp, hash, body) {
-            if !passport::approved_bytes(&stamp, &hash, &body) {
-                return Err("passport_changed");
-            }
-            return Ok(Some(body));
+        if !job.passport_attached {
+            return Ok(None);
         }
-        Ok(None)
+        let (version, authorized, stamp, hash, body, digest): (i64,String,String,String,String,String) = storage(tx.query_row(
+            "SELECT c.version,c.authorization,a.stamp,a.hash,b.content,v.digest
+             FROM scheduler_context c JOIN scheduler_passport a USING(job) JOIN passport_version v ON v.id=c.version
+             AND v.project=a.project AND v.stamp=a.stamp AND v.hash=a.hash
+             JOIN passport_package_body b ON b.project=v.project AND b.digest=v.digest WHERE c.job=?1",
+            [job.id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)))
+            .optional())?.ok_or("passport_changed")?;
+        if !passport::approved_bytes(&stamp, &hash, &body)
+            || passport::digest(body.as_bytes()) != digest
+            || authorization(&job.input, version, &hash) != authorized
+            || actual.is_some_and(|input| authorization(input, version, &hash) != authorized)
+        {
+            return Err("passport_changed");
+        }
+        Ok(Some(body))
     }
 
     fn read_settings(conn: &Connection) -> Result<Settings> {
@@ -649,7 +676,29 @@ impl Store {
         let mut jobs = storage(self.conn.prepare(&format!(
             "SELECT {JOB_COLUMNS} FROM scheduler_jobs j ORDER BY priority DESC,queue_order,id"
         )))?;
-        let jobs = storage(storage(jobs.query_map([], read_job))?.collect())?;
+        let mut jobs: Vec<Job> = storage(storage(jobs.query_map([], read_job))?.collect())?;
+        let mut context = storage(self.conn.prepare(
+            "SELECT c.job,v.id,c.approved,v.bytes,v.tokens,v.preset
+            FROM scheduler_context c JOIN passport_version v ON v.id=c.version",
+        ))?;
+        let metadata = storage(
+            storage(context.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    super::ContextVersion {
+                        id: row.get(1)?,
+                        created: row.get(2)?,
+                        bytes: row.get(3)?,
+                        tokens_approx: row.get(4)?,
+                        preset: row.get(5)?,
+                    },
+                ))
+            }))?
+            .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>(),
+        )?;
+        for job in &mut jobs {
+            job.context_version = metadata.get(&job.id).cloned();
+        }
         let mut runs = storage(self.conn.prepare("SELECT r.id,r.job,r.status,r.started_at,r.ended_at,r.checkpoint,r.session,r.result,r.error,e.turn,coalesce(e.events,0),u.model,u.total,e.comparison,t.details
             FROM scheduler_runs r LEFT JOIN scheduler_run_evidence e ON e.run=r.id LEFT JOIN scheduler_run_usage u ON u.run=r.id
             LEFT JOIN scheduler_token_details t ON t.run=r.id ORDER BY r.id DESC LIMIT 80"))?;
@@ -835,7 +884,28 @@ fn read_job(r: &Row<'_>) -> rusqlite::Result<Job> {
         updated_at: r.get(15)?,
         passport_attached: r.get(17)?,
         passport_changed: r.get(18)?,
+        context_version: None,
     })
+}
+
+fn authorization(input: &JobInput, version: i64, hash: &str) -> String {
+    let data = serde_json::json!([
+        version,
+        hash,
+        input.project,
+        input.tool,
+        input.prompt,
+        input.access,
+        input.checkpoint,
+        input.timeout_minutes,
+        input.retries,
+        input.scheduled_at,
+        input.automatic,
+        input.dependency,
+        input.priority,
+        input.queue_order
+    ]);
+    passport::digest(data.to_string().as_bytes())
 }
 
 fn read_comparison(r: &Row<'_>, index: usize) -> rusqlite::Result<Option<RunComparison>> {

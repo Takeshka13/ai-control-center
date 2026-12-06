@@ -18,7 +18,7 @@ export type Spec = {
   preset: typeof presets[number]; categories: Category[]; ids: number[]; detail: "brief" | "complete";
   purpose: string; format: typeof formats[number]; maxBytes: number;
 };
-export type Preview = { content: string; hash: string; bytes: number; tokensApprox: number; blocked: boolean; skipped: number; fileName: string };
+export type Preview = { content: string; hash: string; bytes: number; tokensApprox: number; blocked: boolean; skipped: number; fileName: string; large: [string, number][] };
 export type Approval = { spec: Spec; hash: string; confirm: boolean };
 export type View = { card: Card; archived: boolean; updated: number; total: number; review: number; presets: { name: string; spec: Spec }[] };
 export type Page = { records: Entry[]; more: boolean };
@@ -79,6 +79,9 @@ export const passportCopy = {
       passport_file: "Choose a regular UTF-8 Markdown or text file within the project.",
       passport_file_exists: "The file could not be created. Choose a folder without a file of this name.",
       passport_clipboard: "The system clipboard is unavailable.",
+      passport_instructions_size: "Required instructions exceed this size limit. Increase the limit or shorten the instructions.",
+      passport_version_unavailable: "The version is missing or still linked to a Scheduler task.",
+      passport_checkpoint: "A checkpoint no longer belongs to this project or is unavailable.",
       passport_limit: "This project reached its memory limit.",
     },
   },
@@ -124,6 +127,9 @@ export const passportCopy = {
       passport_file: "Выберите обычный UTF-8 файл Markdown или текста внутри проекта.",
       passport_file_exists: "Не удалось создать файл. Выберите папку без файла с таким именем.",
       passport_clipboard: "Системный буфер обмена недоступен.",
+      passport_instructions_size: "Обязательные инструкции превышают лимит. Увеличьте лимит или сократите инструкции.",
+      passport_version_unavailable: "Версия недоступна или ещё связана с заданием Scheduler.",
+      passport_checkpoint: "Контрольная точка недоступна или относится к другому проекту.",
       passport_limit: "Достигнут предел записей проекта.",
     },
   },

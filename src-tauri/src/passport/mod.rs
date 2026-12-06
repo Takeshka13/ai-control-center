@@ -1,9 +1,10 @@
 mod bundle;
+pub mod history;
 #[cfg(test)]
 mod tests;
 
-pub use bundle::{approve, approved_bytes, build, Approval, Preview, Spec, MAX_DOCUMENT};
-use bundle::{digest, has_secret, CATEGORIES};
+pub use bundle::{approve, approved_bytes, build, digest, Approval, Preview, Spec, MAX_DOCUMENT};
+use bundle::{has_secret, CATEGORIES};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,7 +25,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     sql(conn.busy_timeout(Duration::from_secs(2)))?;
     sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
     let installed: bool = sql(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='passport_invalidate_delete')",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='passport_version')",
         [],
         |row| row.get(0),
     ))?;
@@ -109,6 +110,15 @@ pub enum Action {
         state: String,
         page: u32,
     },
+    SearchTitles {
+        query: String,
+        category: String,
+        state: String,
+        page: u32,
+    },
+    Entry {
+        id: i64,
+    },
     SaveEntry {
         entry: Entry,
     },
@@ -122,6 +132,36 @@ pub enum Action {
     Export {
         approval: Approval,
     },
+    Versions,
+    Version {
+        id: i64,
+    },
+    Compare {
+        id: i64,
+        spec: Spec,
+        hash: String,
+    },
+    CompareVersions {
+        id: i64,
+        right: i64,
+    },
+    DeleteVersion {
+        id: i64,
+        confirm: bool,
+    },
+    RecordApproval {
+        approval: Approval,
+    },
+    SaveHandoff {
+        entry: Entry,
+        checkpoints: Vec<String>,
+    },
+    SetCheckpoints {
+        checkpoints: Vec<String>,
+    },
+    CheckpointLinks {
+        entry: Option<i64>,
+    },
     SavePreset {
         name: String,
         spec: Spec,
@@ -133,9 +173,17 @@ pub enum Action {
 
 pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<Value> {
     let behavior = match action {
-        Action::View | Action::Search { .. } | Action::Build { .. } | Action::Export { .. } => {
-            TransactionBehavior::Deferred
-        }
+        Action::View
+        | Action::Search { .. }
+        | Action::Build { .. }
+        | Action::Export { .. }
+        | Action::Versions
+        | Action::Version { .. }
+        | Action::Compare { .. }
+        | Action::CompareVersions { .. }
+        | Action::SearchTitles { .. }
+        | Action::Entry { .. }
+        | Action::CheckpointLinks { .. } => TransactionBehavior::Deferred,
         _ => TransactionBehavior::Immediate,
     };
     let tx = sql(conn.transaction_with_behavior(behavior))?;
@@ -165,7 +213,21 @@ pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<V
             category,
             state,
             page,
-        } => search(&tx, project, &query, &category, &state, page)?,
+        } => search(&tx, project, &query, &category, &state, page, false)?,
+        Action::SearchTitles {
+            query,
+            category,
+            state,
+            page,
+        } => search(&tx, project, &query, &category, &state, page, true)?,
+        Action::Entry { id } => json!(sql(tx
+            .query_row(
+                &format!("SELECT {ENTRY_COLUMNS} FROM passport_memory WHERE project=?1 AND id=?2"),
+                params![project, id],
+                entry
+            )
+            .optional())?
+        .ok_or("passport_missing")?),
         Action::SaveEntry { entry } => json!({ "id": save_entry(&tx, project, &entry)? }),
         Action::DeleteEntry { id, confirm: true } => {
             changed(sql(tx.execute(
@@ -177,6 +239,40 @@ pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<V
         }
         Action::Build { spec } => json!(build(&tx, project, &spec)?),
         Action::Export { approval } => json!(approve(&tx, project, &approval)?),
+        Action::Versions => history::list(&tx, project)?,
+        Action::Version { id } => history::detail(&tx, project, id)?,
+        Action::Compare { id, spec, hash } => history::compare(&tx, project, id, &spec, &hash)?,
+        Action::CompareVersions { id, right } => {
+            history::compare_versions(&tx, project, id, right)?
+        }
+        Action::DeleteVersion { id, confirm: true } => {
+            history::remove(&tx, project, id)?;
+            Value::Null
+        }
+        Action::RecordApproval { approval } => {
+            let preview = approve(&tx, project, &approval)?;
+            json!(history::record(&tx, project, &approval.spec, &preview)?)
+        }
+        Action::SaveHandoff { entry, checkpoints } => {
+            if entry.category != "handoff" {
+                return Err("passport_invalid");
+            }
+            let id = save_entry(&tx, project, &entry)?;
+            set_checkpoints(&tx, project, Some(id), &checkpoints)?;
+            json!({"id":id})
+        }
+        Action::SetCheckpoints { checkpoints } => {
+            set_checkpoints(&tx, project, None, &checkpoints)?;
+            Value::Null
+        }
+        Action::CheckpointLinks { entry } => {
+            let mut query = sql(tx.prepare(
+                "SELECT checkpoint FROM passport_checkpoints WHERE project=?1 AND entry IS ?2",
+            ))?;
+            let rows =
+                sql(query.query_map(params![project, entry], |row| row.get::<_, String>(0)))?;
+            json!(sql(rows.collect::<rusqlite::Result<Vec<_>>>())?)
+        }
         Action::SavePreset { name, spec } => {
             spec.validate()?;
             if name.trim().is_empty() || name.len() > 100 {
@@ -200,6 +296,81 @@ pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<V
     };
     sql(tx.commit())?;
     Ok(value)
+}
+
+fn set_checkpoints(
+    conn: &Connection,
+    project: &str,
+    entry: Option<i64>,
+    checkpoints: &[String],
+) -> Result<()> {
+    if checkpoints.len() > 24 {
+        return Err("passport_invalid");
+    }
+    sql(conn.execute(
+        "DELETE FROM passport_checkpoints WHERE project=?1 AND entry IS ?2",
+        params![project, entry],
+    ))?;
+    for checkpoint in checkpoints
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        sql(conn.execute(
+            "INSERT INTO passport_checkpoints VALUES(?1,?2,?3)",
+            params![project, checkpoint, entry],
+        ))?;
+    }
+    Ok(())
+}
+
+impl Action {
+    pub fn checkpoint_ids(&self) -> Option<&[String]> {
+        match self {
+            Self::SetCheckpoints { checkpoints } | Self::SaveHandoff { checkpoints, .. } => {
+                Some(checkpoints)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn affects_counts(&self) -> bool {
+        matches!(
+            self,
+            Self::Save { .. }
+                | Self::Archive { .. }
+                | Self::Delete { .. }
+                | Self::SaveEntry { .. }
+                | Self::DeleteEntry { .. }
+                | Self::SaveHandoff { .. }
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileSummary {
+    passports: i64,
+    active_entries: i64,
+    review_entries: i64,
+    updated_at: Option<i64>,
+}
+
+pub fn summary(conn: &Connection) -> Result<MobileSummary> {
+    sql(conn.query_row(
+        "SELECT (SELECT count(*) FROM passports WHERE archived=0),
+        count(CASE WHEN m.state='current' THEN 1 END), count(CASE WHEN m.state='review' THEN 1 END),
+        (SELECT max(updated)*1000 FROM passports)
+        FROM passport_memory m JOIN passports p ON p.project=m.project AND p.archived=0",
+        [],
+        |r| {
+            Ok(MobileSummary {
+                passports: r.get(0)?,
+                active_entries: r.get(1)?,
+                review_entries: r.get(2)?,
+                updated_at: r.get(3)?,
+            })
+        },
+    ))
 }
 
 fn changed(changes: usize) -> Result<()> {
@@ -301,6 +472,7 @@ fn search(
     category: &str,
     state: &str,
     page: u32,
+    titles: bool,
 ) -> Result<Value> {
     let terms = query.chars().take(256).collect::<String>();
     let query = terms
@@ -315,8 +487,13 @@ fn search(
     } else {
         "id IN (SELECT rowid FROM passport_search WHERE passport_search MATCH ?4)"
     };
+    let columns = if titles {
+        "id,category,title,'',tags,source,state,sensitivity,share,pinned,created,updated"
+    } else {
+        ENTRY_COLUMNS
+    };
     let mut stmt = sql(conn.prepare(&format!(
-        "SELECT {ENTRY_COLUMNS} FROM passport_memory WHERE
+        "SELECT {columns} FROM passport_memory WHERE
         project=?1 AND (?2='' OR category=?2) AND (?3='' OR state=?3) AND {filter}
         ORDER BY pinned DESC,updated DESC,id DESC LIMIT 25 OFFSET ?5"
     )))?;

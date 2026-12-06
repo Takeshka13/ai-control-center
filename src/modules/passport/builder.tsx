@@ -7,6 +7,7 @@ import {
   categories, defaultSpec, formats, passport, passportCopy, passportError, presets,
   type Approval, type Page, type Preview, type Spec, type View,
 } from "./model";
+import { ContextDelta, type Delta } from "./versions";
 
 export function ContextPreview({ preview, locale }: { preview: Preview; locale: Locale }) {
   const c = passportCopy[locale];
@@ -14,6 +15,10 @@ export function ContextPreview({ preview, locale }: { preview: Preview; locale: 
   return <div className="grid gap-2 min-w-0">
     <p>{formatBytes(preview.bytes, locale)} · {preview.tokensApprox.toLocaleString(locale)} {c.approx}</p>
     {preview.skipped > 0 && <p>{c.omitted}: {preview.skipped}</p>}
+    {preview.large?.length > 0 && <details>
+      <summary>{locale === "ru" ? "Самые объёмные записи" : "Largest entries"}</summary>
+      <ul>{preview.large.map(([title, bytes], index) => <li key={index}>{title} · {formatBytes(bytes, locale)}</li>)}</ul>
+    </details>}
     <pre className="passport-preview" tabIndex={0} aria-label={c.preview}>{preview.content}</pre>
   </div>;
 }
@@ -24,6 +29,7 @@ export function Builder({ project, view, locale, refresh, entry }: { project: st
   const [presetKey, setPresetKey] = useState("standard");
   const [presetName, setPresetName] = useState("");
   const [preview, setPreview] = useState<Preview>();
+  const [delta, setDelta] = useState<Delta>();
   const [approved, setApproved] = useState(false);
   const [picks, setPicks] = useState<Page>();
   const [page, setPage] = useState(0);
@@ -33,6 +39,7 @@ export function Builder({ project, view, locale, refresh, entry }: { project: st
   const change = (patch: Partial<Spec>) => {
     setSpec((current) => ({ ...current, ...patch }));
     setPreview(undefined);
+    setDelta(undefined);
     setApproved(false);
   };
   async function perform(work: () => Promise<void>) {
@@ -44,7 +51,7 @@ export function Builder({ project, view, locale, refresh, entry }: { project: st
     finally { setBusy(false); }
   }
   async function getEntries(index: number) {
-    setPicks(await passport<Page>(project, "search", { query: "", category: "", state: "current", page: index }));
+    setPicks(await passport<Page>(project, "searchTitles", { query: "", category: "", state: "current", page: index }));
     setPage(index);
   }
   async function transfer(copy: boolean) {
@@ -84,8 +91,14 @@ export function Builder({ project, view, locale, refresh, entry }: { project: st
     <div className="scheduler-actions">
       <Button type="button" disabled={busy} onClick={() => picks ? setPicks(undefined) : void perform(() => getEntries(0))}>{picks ? c.close : c.selectEntries}</Button>
       <Button type="button" variant="default" disabled={busy || spec.maxBytes < 256 || spec.maxBytes > 48000} onClick={() => void perform(async () => {
-        setPreview(undefined); setApproved(false);
-        setPreview(await passport<Preview>(project, "build", { spec }));
+        setPreview(undefined); setApproved(false); setDelta(undefined);
+        const draft = await passport<Preview>(project, "build", { spec });
+        if (!draft.blocked) {
+          const versions = await passport<{id:number;format:string}[]>(project,"versions");
+          const latest = versions.find((version) => version.format === spec.format);
+          if (latest) setDelta(await passport<Delta>(project,"compare",{id:latest.id,spec,hash:draft.hash}));
+        }
+        setPreview(draft);
       })}>{c.preview}</Button>
     </div>
     {picks && <div className="scheduler-layout">
@@ -100,10 +113,15 @@ export function Builder({ project, view, locale, refresh, entry }: { project: st
         <Button type="button" disabled={busy || !picks.more} onClick={() => void perform(() => getEntries(page + 1))}>{c.next}</Button>
       </div>
     </div>}
+    {delta && <ContextDelta value={delta} locale={locale} />}
     {preview && <ContextPreview preview={preview} locale={locale} />}
     {preview && !preview.blocked && <>
       <label><input type="checkbox" disabled={busy} checked={approved} onChange={(e) => setApproved(e.target.checked)} /> {c.approve}</label>
       <div className="scheduler-actions">
+        <Button type="button" disabled={busy || !approved} onClick={() => void perform(async () => {
+          await passport(project,"recordApproval",{approval:{spec,hash:preview.hash,confirm:approved}});
+          setNotice(c.saved);
+        })}>{locale === "ru" ? "Утвердить версию" : "Approve version"}</Button>
         <Button type="button" disabled={busy || !approved} onClick={() => void transfer(true)}>{c.copy}</Button>
         <Button type="button" disabled={busy || !approved} onClick={() => void transfer(false)}>{c.saveFile}</Button>
       </div>

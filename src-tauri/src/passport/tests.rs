@@ -63,6 +63,208 @@ fn record(
 }
 
 #[test]
+fn versions_remain_immutable_and_deduplicate_bytes_within_each_project() {
+    let mut db = memory();
+    card(&mut db, "Project");
+    card(&mut db, "Other");
+    let entry = record(
+        &mut db,
+        "Project",
+        "Public",
+        "Alpha # Юникод",
+        "current",
+        "shareable",
+    );
+    let spec = Spec::default();
+    let make = |db: &Connection| {
+        let preview = build(db, "Project", &spec).unwrap();
+        history::record(db, "Project", &spec, &preview).unwrap()
+    };
+    let first = make(&db);
+    assert_eq!(make(&db), first);
+    card(&mut db, "Project");
+    let second = make(&db);
+    assert!(second > first);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM passport_package_body", [], |row| row
+            .get::<_, i64>(
+            0
+        ))
+        .unwrap(),
+        1
+    );
+    assert!(db
+        .execute("UPDATE passport_version SET bytes=0", [])
+        .is_err());
+    assert!(db
+        .execute("UPDATE passport_package_body SET content='tampered'", [])
+        .is_err());
+    assert_eq!(
+        history::detail(&db, "Other", first),
+        Err("passport_missing")
+    );
+    let mut private: Entry =
+        serde_json::from_value(execute(&mut db, "Project", Action::Entry { id: entry }).unwrap())
+            .unwrap();
+    private.sensitivity = "private".into();
+    execute(&mut db, "Project", Action::SaveEntry { entry: private }).unwrap();
+    let after = build(&db, "Project", &spec).unwrap();
+    let comparison = history::compare(&db, "Project", first, &spec, &after.hash).unwrap();
+    assert_eq!(comparison["changes"][0]["kind"], "sensitivity");
+    assert!(!comparison.to_string().contains("Юникод"));
+    assert_eq!(
+        history::detail(&db, "Project", first).unwrap()["redacted"],
+        true
+    );
+    history::remove(&db, "Project", second).unwrap();
+    assert_eq!(
+        history::list(&db, "Project")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn version_comparison_shows_changed_added_and_removed_original_records() {
+    let mut db = memory();
+    card(&mut db, "P");
+    let edited = record(&mut db, "P", "Edit", "old", "current", "shareable");
+    let removed = record(&mut db, "P", "Remove", "removed", "current", "shareable");
+    let spec = Spec {
+        format: "json".into(),
+        ..Spec::default()
+    };
+    let before = build(&db, "P", &spec).unwrap();
+    let old = history::record(&db, "P", &spec, &before).unwrap();
+    execute(
+        &mut db,
+        "P",
+        Action::DeleteEntry {
+            id: removed,
+            confirm: true,
+        },
+    )
+    .unwrap();
+    let mut entry: Entry =
+        serde_json::from_value(execute(&mut db, "P", Action::Entry { id: edited }).unwrap())
+            .unwrap();
+    entry.body = "new **текст**".into();
+    execute(&mut db, "P", Action::SaveEntry { entry }).unwrap();
+    record(&mut db, "P", "Add", "added", "current", "shareable");
+    let after = build(&db, "P", &spec).unwrap();
+    let new = history::record(&db, "P", &spec, &after).unwrap();
+    let delta = history::compare_versions(&db, "P", old, new).unwrap();
+    let entries = delta["changes"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|value| value["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["changed", "removed", "added"]
+    );
+    assert!(entries[0]["after"].as_str().unwrap().contains("текст"));
+    assert!(serde_json::from_str::<Value>(&after.content).is_ok());
+}
+
+#[test]
+fn presets_use_distinct_scopes_and_keep_required_instructions_intact() {
+    let mut db = memory();
+    card(&mut db, "P");
+    let id = record(
+        &mut db,
+        "P",
+        "Required",
+        "Unicode правило • ".repeat(120).as_str(),
+        "current",
+        "shareable",
+    );
+    db.execute(
+        "UPDATE passport_memory SET category='instructions' WHERE id=?1",
+        [id],
+    )
+    .unwrap();
+    for (title, category) in [("Decision", "decisions"), ("Handoff", "handoff")] {
+        let id = record(
+            &mut db,
+            "P",
+            title,
+            &format!("{title} content."),
+            "current",
+            "shareable",
+        );
+        db.execute(
+            "UPDATE passport_memory SET category=?2 WHERE id=?1",
+            params![id, category],
+        )
+        .unwrap();
+    }
+    let spec = Spec {
+        preset: "compact".into(),
+        detail: "brief".into(),
+        max_bytes: 1000,
+        ..Spec::default()
+    };
+    assert!(matches!(
+        build(&db, "P", &spec),
+        Err("passport_instructions_size")
+    ));
+    let mut observations = Vec::new();
+    for preset in ["compact", "standard", "full"] {
+        let result = build(
+            &db,
+            "P",
+            &Spec {
+                preset: preset.into(),
+                detail: "brief".into(),
+                ..Spec::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.content.matches("Unicode правило").count(), 120);
+        observations.push((result.bytes, result.tokens_approx));
+    }
+    assert!(observations.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    eprintln!("synthetic preset sizes and estimated tokens: {observations:?}");
+}
+
+#[test]
+fn title_pages_omit_bodies_and_checkpoint_links_are_project_scoped() {
+    let mut db = memory();
+    card(&mut db, "P");
+    card(&mut db, "Other");
+    let id = record(
+        &mut db,
+        "P",
+        "Visible",
+        "private document body",
+        "current",
+        "private",
+    );
+    let titles = value(
+        &mut db,
+        "P",
+        r#"{"op":"searchTitles","query":"","category":"","state":"","page":0}"#,
+    );
+    assert_eq!(titles["records"][0]["body"], "");
+    assert!(matches!(
+        execute(&mut db, "Other", Action::Entry { id }),
+        Err("passport_missing")
+    ));
+    set_checkpoints(&db, "P", None, &["safe-fixture".into()]).unwrap();
+    assert_eq!(
+        value(&mut db, "Other", r#"{"op":"checkpointLinks"}"#),
+        json!([])
+    );
+    assert_eq!(
+        value(&mut db, "P", r#"{"op":"checkpointLinks"}"#),
+        json!(["safe-fixture"])
+    );
+}
+
+#[test]
 fn crud_is_project_scoped_and_fts_tracks_updates_and_deletes() {
     let mut db = memory();
     card(&mut db, "A");

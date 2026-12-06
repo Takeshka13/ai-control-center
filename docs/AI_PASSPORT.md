@@ -10,15 +10,23 @@ The ten categories are Project Context, Architecture, Decisions, Instructions, P
 
 Use the native file chooser to select a UTF-8 Markdown or text document inside the registered project. The review shows the source and exact import text. If content or source matches a local record, choose skip, update or keep both. Confirming repeats the file read and checks its digest. Imported text starts private, excluded from sharing and marked for review. The file stays unchanged. Use the Handoff form to record work, constraints, next steps, relevant files and TimeMachine checkpoint IDs as a memory entry. Allow sharing on the form to open the builder with that handoff selected.
 
+Select TimeMachine checkpoints from the current project's list. Links show the checkpoint name, creation time, description and latest associated Scheduler run when available. The project card and saved Handoff entries retain their links. Links to deleted checkpoints show an unavailable status. The destination opens TimeMachine for viewing or comparing the snapshot.
+
 ## Share context
 
 Choose Compact, Standard, Full or a saved preset. Refine the package by category, individual entry, detail, purpose and decimal size limit. Review the exact preview and explicitly approve copying or saving it. Token estimates use approximately four Unicode characters per token. See the [context format](AI_CONTEXT_FORMAT.md).
 
 For a managed Codex task, attach context from the selected project's passport in the Scheduler editor. Review and approve it separately from permission to write files or run automatically. An edit to the passport or its memory requires a fresh approval, including for automatic and night tasks. The history view can save a Codex result as a private entry pending review after confirmation.
 
+## Context history
+
+Approving a preview, exporting it or saving an approved Scheduler attachment records an immutable local version. Each version shows its identifier, date, preset, exact content SHA-256, byte length and estimated tokens. Identical bodies share storage within a project. History keeps the latest 30 unlinked versions per project and expires unlinked versions after 90 days. Versions held by tasks stay protected until the task reference is removed. Old versions can be viewed or compared. Approvals are issued only from a new preview of current context.
+
+The comparison lets you open the full rendered text of changed entries and shows project fields, instructions, sharing and sensitivity changes, size and estimated token differences. Revoking sharing hides affected historical text in the desktop history and comparisons. Previously copied files remain under the user's control.
+
 ## Privacy and limits
 
 - The database is local SQLite without application-level encryption. Local OS account and file permissions determine access. Logical deletion does not guarantee erasure from filesystem backups or previously exported copies.
-- Imports are limited to 64 KB per file. Memory lists use 24 records per page, with at most 2,000 entries and 30 custom presets per project.
+- Imports are limited to 64 KB per file. Memory lists fetch 24 summaries per page and load bodies when opened for reading or editing. Each project supports up to 2,000 entries and 30 custom presets.
 - Import checks block known sensitive paths and common credential patterns. Export checks the selected project fields and entries before showing a shareable preview. Heuristics can miss secrets and can flag examples. Review content and references before sharing.
-- Passport text and references stay outside AI Connect. Exports are local actions. A job sends approved context only when its configured Codex execution starts.
+- AI Connect shows read-only counts and the last update time. Passport text, references and project identities stay in the desktop application. Exports are local actions. A job sends approved context only when its configured Codex execution starts.

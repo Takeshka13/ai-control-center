@@ -36,3 +36,36 @@ END;
 CREATE TRIGGER IF NOT EXISTS passport_invalidate_delete AFTER DELETE ON passports BEGIN
  UPDATE scheduler_passport SET body='' WHERE project=old.project;
 END;
+CREATE TABLE IF NOT EXISTS passport_package_body (
+ project TEXT NOT NULL REFERENCES passports(project) ON DELETE CASCADE,
+ digest TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(project,digest)
+);
+CREATE TABLE IF NOT EXISTS passport_version (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL, digest TEXT NOT NULL,
+ stamp TEXT NOT NULL, hash TEXT NOT NULL, format TEXT NOT NULL, preset TEXT NOT NULL,
+ bytes INTEGER NOT NULL, tokens INTEGER NOT NULL, entries TEXT NOT NULL,
+ created INTEGER NOT NULL DEFAULT (unixepoch()),
+ FOREIGN KEY(project,digest) REFERENCES passport_package_body(project,digest) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS passport_version_project ON passport_version(project,id DESC);
+CREATE INDEX IF NOT EXISTS passport_version_body ON passport_version(project,digest);
+CREATE TRIGGER IF NOT EXISTS passport_version_immutable BEFORE UPDATE ON passport_version BEGIN
+ SELECT raise(ABORT,'immutable context version');
+END;
+CREATE TRIGGER IF NOT EXISTS passport_body_immutable BEFORE UPDATE ON passport_package_body BEGIN
+ SELECT raise(ABORT,'immutable context body');
+END;
+CREATE TABLE IF NOT EXISTS scheduler_context (
+ job INTEGER PRIMARY KEY REFERENCES scheduler_jobs(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL REFERENCES passport_version(id) ON DELETE RESTRICT,
+ authorization TEXT NOT NULL, approved INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS scheduler_context_version ON scheduler_context(version);
+CREATE TABLE IF NOT EXISTS passport_checkpoints (
+ project TEXT NOT NULL REFERENCES passports(project) ON DELETE CASCADE,
+ checkpoint TEXT NOT NULL, entry INTEGER REFERENCES passport_memory(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS passport_checkpoint_scope ON passport_checkpoints(project,entry);
+CREATE TRIGGER IF NOT EXISTS passport_unlink_deleted BEFORE DELETE ON passports BEGIN
+ DELETE FROM scheduler_context WHERE version IN (SELECT id FROM passport_version WHERE project=old.project);
+END;

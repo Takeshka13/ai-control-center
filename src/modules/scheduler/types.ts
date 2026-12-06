@@ -1,4 +1,5 @@
 import type { Approval } from "@/modules/passport/model";
+import type { ContextVersion } from "@/modules/passport/versions";
 
 export type Mode = "manual" | "automatic" | "night" | "paused" | "unavailable";
 export type Summary = {
@@ -35,7 +36,7 @@ export type Input = {
   detachPassport?: boolean;
 };
 
-export type Job = Omit<Input, "consentWrite" | "passport" | "detachPassport"> & { id: number; status: JobStatus; updatedAt: number; passportAttached: boolean; passportChanged: boolean };
+export type Job = Omit<Input, "consentWrite" | "passport" | "detachPassport"> & { id: number; status: JobStatus; updatedAt: number; passportAttached: boolean; passportChanged: boolean; contextVersion: ContextVersion | null };
 export type Comparison = {
   project: string; checkpoint: string;
   changes: { added: number; changed: number; removed: number; files: [string, string][]; truncated: boolean } | null;

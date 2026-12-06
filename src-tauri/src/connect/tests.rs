@@ -356,3 +356,28 @@ async fn mobile_frame_is_versioned_filtered_and_retains_original_measurement_tim
     assert!(next.get("memory").is_none());
     service.stop().await;
 }
+
+#[tokio::test]
+async fn passport_publish_contains_only_counts_and_stops_cleanly() {
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys=ON; CREATE TABLE scheduler_jobs(id INTEGER PRIMARY KEY);",
+    )
+    .unwrap();
+    crate::passport::migrate(&db).unwrap();
+    let action =
+        serde_json::from_value(json!({"op":"save","card":{"name":"PRIVATE_NAME_FIXTURE"}}))
+            .unwrap();
+    crate::passport::execute(&mut db, "PRIVATE_ID_FIXTURE", action).unwrap();
+    let service = service();
+    service.start_on(local(), 0).await.unwrap();
+    service.publish_passport(crate::passport::summary(&db).unwrap());
+    let shared = service.shared().unwrap();
+    let wire = shared.frames.borrow().as_ref().unwrap().clone();
+    let frame: Value = serde_json::from_str(&wire).unwrap();
+    assert_eq!(frame["passport"]["passports"], 1);
+    assert_eq!(frame["passport"].as_object().unwrap().len(), 4);
+    assert!(!wire.contains("PRIVATE_"));
+    service.stop().await;
+    assert!(service.shared().is_none());
+}

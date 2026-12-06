@@ -73,6 +73,7 @@ export type Frame = {
     completed: number;
     failed: number;
   };
+  passport?: { passports: number; activeEntries: number; reviewEntries: number; updatedAt: number | null };
   events: { id: number; at: number; tool: string; kind: string }[];
   notices?: { id: number; at: number; kind: NoticeKind }[];
 };
@@ -108,6 +109,12 @@ export function parseFrame(value: unknown): Frame | null {
     !["unavailable", "manual", "automatic", "night", "paused"].includes(frame.scheduler.status) ||
     [frame.scheduler.queued, frame.scheduler.running, frame.scheduler.completed, frame.scheduler.failed]
       .some((value) => !Number.isSafeInteger(value) || value < 0)
+  )) return null;
+  if (frame.passport !== undefined && (
+    !frame.passport ||
+    [frame.passport.passports, frame.passport.activeEntries, frame.passport.reviewEntries]
+      .some((value) => !Number.isSafeInteger(value) || value < 0) ||
+    (frame.passport.updatedAt !== null && (!Number.isSafeInteger(frame.passport.updatedAt) || frame.passport.updatedAt < 0))
   )) return null;
   if (frame.notices !== undefined && (!Array.isArray(frame.notices) || frame.notices.length > 16 ||
     frame.notices.some((notice) => !notice || !Number.isSafeInteger(notice.id) || !Number.isFinite(notice.at) ||

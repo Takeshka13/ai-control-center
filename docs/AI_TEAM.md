@@ -23,6 +23,17 @@ Use the live tool's automatic route for external roles. The stage 9 MCP exposes 
 
 The health diagnostic confirmed cooldowns and unavailable routes across providers. Architect continued locally. There were zero model responses to integrate.
 
+## Stage 9.1
+
+| Role | AUTO model returned | Call outcome | Input / output tokens |
+|---|---|---|---:|
+| Engineer | Mistral-Small-3.2-24B-Instruct-2506 | Partial review of indexes and pagination | 50 / 500 |
+| Designer | Qwen3Guard-Gen-0.6B | Classification, without a usable design response | 335 / 8 |
+| Integrator | gpt-oss-120b | Partial review of immutable packages and dispatch binding | 105 / 500 |
+| Inspector | Qwen3.5-9B | Partial reasoning about privacy regression cases | 42 / 500 |
+
+All four calls returned model metadata. The Inspector response reported 500 reasoning tokens within its 500 output tokens, and Integrator reported 172 reasoning tokens within its 500 output tokens. Architect checked scope indexes, implemented byte-offset comparison and tested history redaction, job binding and desktop-only checkpoint links independently.
+
 ## Stage 1 profile checks
 
 On 2026-12-05, the MCP catalogue returned 40 entries. Four synthetic specialist prompts used a 1,024-token output budget each. Measurements are elapsed tool-call times. Output counters include reasoning where the provider reports it.

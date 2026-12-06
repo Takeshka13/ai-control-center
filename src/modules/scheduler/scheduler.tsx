@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { emptyEntry, passport, passportCopy, passportError } from "@/modules/passport/model";
 import { SchedulerContext } from "@/modules/passport/scheduler-context";
+import { compareLabel, versionLabel } from "@/modules/passport/versions";
 import { sectionHref } from "@/shell/navigation";
 import type { Locale } from "@/state/snapshot";
 import { schedulerCopy } from "./copy";
@@ -150,7 +151,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   }
 
   function field<K extends keyof Input>(key: K, value: Input[K]) {
-    setEditor((current) => current && ({ ...current, input: { ...current.input, [key]: value } }));
+    setEditor((current) => current && ({ ...current, input: { ...current.input, passport: undefined, [key]: value } }));
   }
 
   function save(e: FormEvent<HTMLFormElement>) {
@@ -193,6 +194,8 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         {dependency && <span className="scheduler-meta">{c.dependency} «{dependency.name}»</span>}
         {job.description && <p>{job.description}</p>}
         {job.passportAttached && <p className="scheduler-meta">{job.passportChanged ? pc.staleAttachment : pc.attached}</p>}
+        {job.contextVersion && <p className="scheduler-meta">AI Passport {versionLabel(job.contextVersion,locale)} · <a className="underline"
+          href={`${sectionHref("passport")}?${new URLSearchParams({project:job.project,version:String(job.contextVersion.id)})}`}>{compareLabel(locale)}</a></p>}
       </div>
       <div className="scheduler-actions">
         {canEdit && <Button disabled={busy} onClick={() => edit(job)}>{c.edit}</Button>}
@@ -246,7 +249,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <label>{c.tool}<select value="codex" onChange={() => field("tool", "codex")}><option value="codex">Codex (App Server)</option></select></label>
         <label>{c.access}<select value={editor.input.access} onChange={(e) => {
           const access = e.target.value as Input["access"];
-          setEditor({ ...editor, input: { ...editor.input, access, consentWrite: false, ...(access === "workspaceWrite" ? { checkpoint: true, retries: 0 } : {}) } });
+          setEditor({ ...editor, input: { ...editor.input, passport:undefined, access, consentWrite: false, ...(access === "workspaceWrite" ? { checkpoint: true, retries: 0 } : {}) } });
         }}>
           <option value="readOnly">{c.readOnly}</option><option value="workspaceWrite">{c.workspaceWrite}</option>
         </select></label>
@@ -254,7 +257,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
           {c.priorities.map((text, i) => <option value={i} key={text}>{text}</option>)}
         </select></label>
         <label>{c.order}<input type="number" value={editor.input.queueOrder} min={-10000} max={10000} required onChange={(e) => field("queueOrder", e.target.valueAsNumber || 0)} /></label>
-        <label>{c.schedule}<input type="datetime-local" value={editor.date} onChange={(e) => setEditor({ ...editor, date: e.target.value })} /></label>
+        <label>{c.schedule}<input type="datetime-local" value={editor.date} onChange={(e) => setEditor({ ...editor, date: e.target.value, input:{...editor.input,passport:undefined} })} /></label>
         <label>{c.dependency}<select value={editor.input.dependency ?? ""} onChange={(e) => field("dependency", Number(e.target.value) || null)}>
           <option value="">{c.none}</option>{view?.jobs.filter((job) => job.id !== editor.id).map((job) => <option key={job.id} value={job.id}>{job.name}</option>)}
         </select></label>
@@ -262,6 +265,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <label className="scheduler-wide">{c.description}<textarea rows={2} maxLength={800} value={editor.input.description} onChange={(e) => field("description", e.target.value)} /></label>
         <label className="scheduler-wide">{c.prompt}<textarea rows={4} maxLength={5400} value={editor.input.prompt} onChange={(e) => field("prompt", e.target.value)} /></label>
         <SchedulerContext key={`${editor.id ?? "new"}:${editor.input.project}`} project={editor.input.project} locale={locale} attached={editor.attached} enabled={editor.attach}
+          accepted={!!editor.input.passport} version={view?.jobs.find((job) => job.id === editor.id && job.project === editor.input.project)?.contextVersion?.id}
           changeEnabled={(attach) => setEditor((current) => current && ({ ...current, attach }))}
           approve={(approval) => field("passport", approval)} />
         <label className="scheduler-wide"><span><input type="checkbox" checked={editor.input.checkpoint} disabled={editor.input.access === "workspaceWrite"} onChange={(e) => field("checkpoint", e.target.checked)} /> {c.checkpoint}</span></label>

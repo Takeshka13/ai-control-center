@@ -23,6 +23,15 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub fn passport_checkpoint(&self, project: &str, checkpoint: &str) -> bool {
+        self.db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM checkpoints WHERE project=?1 AND id=?2)",
+                params![project, checkpoint],
+                |row| row.get(0),
+            )
+            .unwrap_or(false)
+    }
     pub fn passport_project(&self, id: &str) -> bool {
         self.project(id).is_ok()
     }
@@ -793,6 +802,18 @@ fn git_head(root: &Path) -> Option<String> {
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn passport_checkpoint_membership_rejects_cross_project_and_deleted_links() {
+        let (_temp, root, mut timeline, project) = fixture();
+        std::fs::write(root.join("fixture.txt"), "content").unwrap();
+        let id = timeline
+            .capture(&project, "A snapshot", "QA", &|_| {})
+            .unwrap();
+        assert!(timeline.passport_checkpoint(&project, &id));
+        assert!(!timeline.passport_checkpoint("other", &id));
+        timeline.delete(&project, &id).unwrap();
+        assert!(!timeline.passport_checkpoint(&project, &id));
+    }
     #[test]
     fn passport_import_rejects_outside_files_links_and_sensitive_names_and_export_refuses_overwrite(
     ) {

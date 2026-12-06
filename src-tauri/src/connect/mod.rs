@@ -121,6 +121,7 @@ struct Inner {
     store: Arc<Mutex<Option<Store>>>,
     interval: AtomicU32,
     scheduler: Mutex<Summary>,
+    passport: Mutex<Option<crate::passport::MobileSummary>>,
     notifier: Arc<RwLock<Option<Arc<crate::notices::Sink>>>>,
 }
 
@@ -148,6 +149,7 @@ impl Connect {
             store: Arc::new(Mutex::new(store)),
             interval: AtomicU32::new(interval),
             scheduler: Mutex::new(Summary::default()),
+            passport: Mutex::new(None),
             notifier: Arc::default(),
         }))
     }
@@ -298,8 +300,10 @@ impl Connect {
         }
         if let Some(shared) = self.shared() {
             let summary = lock(&self.0.scheduler);
+            let passport = lock(&self.0.passport);
             let mut feed = lock(&shared.feed);
             feed.scheduler(*summary);
+            feed.passport(*passport);
             feed.publish(
                 system,
                 providers,
@@ -313,8 +317,10 @@ impl Connect {
     pub fn seed(&self, system: Option<&Sample>, providers: Option<&ProviderSnapshot>) {
         if let Some(shared) = self.shared() {
             let summary = lock(&self.0.scheduler);
+            let passport = lock(&self.0.passport);
             let mut feed = lock(&shared.feed);
             feed.scheduler(*summary);
+            feed.passport(*passport);
             feed.seed(
                 system,
                 providers,
@@ -331,6 +337,25 @@ impl Connect {
         if let Some(shared) = self.shared() {
             let mut feed = lock(&shared.feed);
             feed.scheduler(summary);
+            feed.publish(
+                None,
+                None,
+                self.0.interval.load(Ordering::Relaxed),
+                now_ms(),
+                &shared.frames,
+            );
+        }
+    }
+
+    pub fn publish_passport(&self, summary: crate::passport::MobileSummary) {
+        let mut current = lock(&self.0.passport);
+        if *current == Some(summary) {
+            return;
+        }
+        *current = Some(summary);
+        if let Some(shared) = self.shared() {
+            let mut feed = lock(&shared.feed);
+            feed.passport(Some(summary));
             feed.publish(
                 None,
                 None,

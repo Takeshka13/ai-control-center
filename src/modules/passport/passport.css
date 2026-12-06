@@ -1,4 +1,7 @@
 @layer components {
+  .passport-change { border-top: 1px solid var(--ds-border); padding-block: .4rem; overflow-wrap: anywhere; }
+  .passport-change summary { cursor: pointer; }
+  .passport-checkpoints { max-height: 16rem; overflow: auto; margin-block: .35rem; }
   .passport-preview {
     white-space: pre-wrap;
     overflow-wrap: anywhere;

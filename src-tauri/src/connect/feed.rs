@@ -32,6 +32,8 @@ struct Frame<'a> {
     system: &'a Option<MobileSample>,
     providers: &'a Option<MobileProviders>,
     scheduler: crate::scheduler::Summary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    passport: Option<crate::passport::MobileSummary>,
     events: &'a VecDeque<MobileEvent>,
     notices: &'a VecDeque<crate::notices::MobileNotice>,
 }
@@ -44,6 +46,7 @@ pub struct Feed {
     system: Option<MobileSample>,
     providers: Option<MobileProviders>,
     scheduler: crate::scheduler::Summary,
+    passport: Option<crate::passport::MobileSummary>,
     states: HashMap<ToolId, (Status, Status)>,
     events: VecDeque<MobileEvent>,
     notices: VecDeque<crate::notices::MobileNotice>,
@@ -60,6 +63,7 @@ impl Feed {
             system: None,
             providers: None,
             scheduler: crate::scheduler::Summary::default(),
+            passport: None,
             states: HashMap::new(),
             events: VecDeque::new(),
             notices: VecDeque::new(),
@@ -69,6 +73,10 @@ impl Feed {
 
     pub fn scheduler(&mut self, summary: crate::scheduler::Summary) {
         self.scheduler = summary;
+    }
+
+    pub fn passport(&mut self, summary: Option<crate::passport::MobileSummary>) {
+        self.passport = summary;
     }
 
     pub fn notice(&mut self, event: crate::notices::MobileNotice) {
@@ -123,6 +131,7 @@ impl Feed {
             system: &self.system,
             providers: &self.providers,
             scheduler: self.scheduler,
+            passport: self.passport,
             events: &self.events,
             notices: &self.notices,
         };

@@ -118,6 +118,17 @@ pub struct Job {
     updated_at: i64,
     passport_attached: bool,
     passport_changed: bool,
+    context_version: Option<ContextVersion>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContextVersion {
+    id: i64,
+    created: i64,
+    bytes: i64,
+    tokens_approx: i64,
+    preset: String,
 }
 
 #[derive(Serialize)]
@@ -267,6 +278,11 @@ struct Reporter {
 }
 
 impl Reporter {
+    fn passport_dispatch(&self, input: &JobInput) -> Result<Option<String>> {
+        db(&self.store, |db| {
+            db.passport_dispatch(self.run, Some(input))
+        })
+    }
     fn tokens(&self, tokens: &TokenDetails) -> Result<()> {
         db(&self.store, |db| db.tokens(self.run, tokens))
     }

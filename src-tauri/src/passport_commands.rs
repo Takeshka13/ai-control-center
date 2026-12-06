@@ -18,14 +18,35 @@ struct Document {
 pub struct Passport {
     pub database: Option<PathBuf>,
     selected: Arc<Mutex<Option<Document>>>,
+    connect: ai_control_center::connect::Connect,
 }
 
 impl Passport {
-    pub fn new(directory: Option<&std::path::Path>) -> Self {
-        Self {
+    pub fn new(
+        directory: Option<&std::path::Path>,
+        connect: ai_control_center::connect::Connect,
+    ) -> Self {
+        let state = Self {
             database: directory.map(|dir| dir.join("settings.sqlite3")),
             selected: Default::default(),
-        }
+            connect,
+        };
+        let path = state.database.clone();
+        let sink = state.connect.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(path) = path {
+                if let Ok(db) = passport::open(&path) {
+                    publish_counts(&sink, &db);
+                }
+            }
+        });
+        state
+    }
+}
+
+fn publish_counts(connect: &ai_control_center::connect::Connect, db: &rusqlite::Connection) {
+    if let Ok(summary) = passport::summary(db) {
+        connect.publish_passport(summary);
     }
 }
 
@@ -52,16 +73,67 @@ pub async fn passport(
 ) -> Result<Value> {
     let path = state.database.clone().ok_or("passport_storage")?;
     let timeline = machine.timeline.clone();
+    let connect = state.connect.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if !timeline
+        {
+            let guard = timeline.lock().map_err(|_| "passport_project")?;
+            let timeline = guard
+                .as_ref()
+                .filter(|db| db.passport_project(&project))
+                .ok_or("passport_project")?;
+            if let Some(ids) = action.checkpoint_ids() {
+                if ids.len() > 24
+                    || !ids
+                        .iter()
+                        .all(|id| timeline.passport_checkpoint(&project, id))
+                {
+                    return Err("passport_checkpoint");
+                }
+            }
+        }
+        let mut db = passport::open(&path)?;
+        let updated = action.affects_counts();
+        let result = passport::execute(&mut db, &project, action)?;
+        if updated {
+            publish_counts(&connect, &db);
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|_| "internal")?
+}
+
+#[tauri::command]
+pub async fn passport_checkpoints(
+    state: State<'_, Passport>,
+    machine: State<'_, Machine>,
+    project: String,
+) -> Result<Value> {
+    let path = state.database.clone().ok_or("passport_storage")?;
+    let timeline = machine.timeline.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let checkpoints = timeline
             .lock()
             .map_err(|_| "passport_project")?
             .as_ref()
-            .is_some_and(|db| db.passport_project(&project))
-        {
-            return Err("passport_project");
-        }
-        passport::execute(&mut passport::open(&path)?, &project, action)
+            .ok_or("passport_project")?
+            .history(&project)
+            .map_err(|_| "passport_project")?;
+        let db = passport::open(&path)?;
+        let mut query = passport::sql(db.prepare(
+            "SELECT max(r.id) FROM scheduler_runs r JOIN scheduler_jobs j ON j.id=r.job
+            WHERE r.checkpoint=?1 AND j.project=?2",
+        ))?;
+        let results = checkpoints
+            .into_iter()
+            .map(|checkpoint| {
+                let run: Option<i64> = passport::sql(
+                    query.query_row(rusqlite::params![checkpoint.id, project], |row| row.get(0)),
+                )?;
+                Ok(json!({"checkpoint":checkpoint,"run":run}))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!(results))
     })
     .await
     .map_err(|_| "internal")?
@@ -110,6 +182,7 @@ pub async fn passport_import(
     let path = state.database.clone().ok_or("passport_storage")?;
     let timeline = machine.timeline.clone();
     let selected = state.selected.clone();
+    let connect = state.connect.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut selected = selected.lock().map_err(|_| "internal")?;
         let file = selected
@@ -122,15 +195,10 @@ pub async fn passport_import(
             .as_ref()
             .ok_or("passport_project")?
             .passport_document(&project, &file.path)?;
-        let result = passport::import(
-            &mut passport::open(&path)?,
-            &project,
-            &source,
-            &text,
-            &hash,
-            &mode,
-        )?;
+        let mut db = passport::open(&path)?;
+        let result = passport::import(&mut db, &project, &source, &text, &hash, &mode)?;
         selected.take();
+        publish_counts(&connect, &db);
         Ok(result)
     })
     .await
@@ -166,7 +234,11 @@ pub async fn passport_export(
         {
             return Err("passport_project");
         }
-        let preview = passport::approve(&passport::open(&path)?, &project, &approval)?;
+        let mut db = passport::open(&path)?;
+        let tx = passport::sql(db.transaction())?;
+        let preview = passport::approve(&tx, &project, &approval)?;
+        passport::history::record(&tx, &project, &approval.spec, &preview)?;
+        passport::sql(tx.commit())?;
         if let Some(folder) = folder {
             Timeline::passport_export(&folder, preview.file_name, &preview.content)?;
             Ok(json!(preview.file_name))

@@ -54,6 +54,21 @@ fn passport_attachment_is_scoped_and_rechecked_during_claim_and_dispatch() {
         store.passport_context(claim.run).unwrap().as_deref(),
         Some(preview.content.as_str())
     );
+    let version = store.view(None, Quota::Available, true).unwrap().jobs[0]
+        .context_version
+        .as_ref()
+        .unwrap()
+        .id;
+    assert_eq!(
+        passport::history::remove(&store.conn, "project", version),
+        Err("passport_version_unavailable")
+    );
+    let mut different = job.clone();
+    different.prompt = "Different prompt".into();
+    assert_eq!(
+        store.passport_dispatch(claim.run, Some(&different)),
+        Err("passport_changed")
+    );
     save_card(&mut store, "project", "Changed during preparation");
     assert_eq!(store.passport_context(claim.run), Err("passport_changed"));
     store

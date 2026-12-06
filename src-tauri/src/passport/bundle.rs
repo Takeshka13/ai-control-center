@@ -66,6 +66,9 @@ impl Spec {
     }
 
     fn selects(&self, id: Option<i64>, category: &str) -> bool {
+        if category == "instructions" {
+            return true;
+        }
         if !self.ids.is_empty() || !self.categories.is_empty() {
             return id.is_some_and(|id| self.ids.contains(&id))
                 || self.categories.iter().any(|item| item == category);
@@ -96,6 +99,18 @@ pub struct Preview {
     pub blocked: bool,
     pub skipped: usize,
     pub file_name: &'static str,
+    pub entries: Vec<Included>,
+    pub large: Vec<(String, usize)>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Included {
+    pub id: i64,
+    pub title: String,
+    pub category: String,
+    pub start: usize,
+    pub end: usize,
 }
 
 pub fn digest(text: &[u8]) -> String {
@@ -255,12 +270,14 @@ pub fn build(conn: &Connection, project: &str, spec: &Spec) -> Result<Preview> {
     let mut stmt = sql(conn.prepare(&format!(
         "SELECT {ENTRY_COLUMNS} FROM passport_memory
         WHERE project=?1 AND share=1 AND sensitivity='shareable' AND state='current'
-        ORDER BY pinned DESC,updated DESC,id DESC"
+        ORDER BY (category='instructions') DESC,pinned DESC,updated DESC,id DESC"
     )))?;
     let rows = sql(stmt.query_map([project], entry))?;
     let mut seen = HashSet::new();
     let mut skipped = 0;
     let mut written = 0;
+    let mut entries = Vec::new();
+    let mut large = Vec::new();
     for row in rows {
         let record = sql(row)?;
         if !spec.selects(record.id, &record.category) {
@@ -279,7 +296,7 @@ pub fn build(conn: &Connection, project: &str, spec: &Spec) -> Result<Preview> {
             skipped += 1;
             continue;
         }
-        let body = if spec.detail == "brief" {
+        let body = if spec.detail == "brief" && record.category != "instructions" {
             let mut chars = record.body.chars();
             let mut excerpt: String = chars.by_ref().take(360).collect();
             if chars.next().is_some() {
@@ -297,10 +314,23 @@ pub fn build(conn: &Connection, project: &str, spec: &Spec) -> Result<Preview> {
         } else {
             format!("\n### {} ({})\n\n{}\n", record.title, record.category, body)
         };
+        large.push((record.title.clone(), fragment.len()));
+        large.sort_unstable_by_key(|item| std::cmp::Reverse(item.1));
+        large.truncate(5);
         if content.len() + fragment.len() + trailer.len() > spec.max_bytes {
+            if record.category == "instructions" {
+                return Err("passport_instructions_size");
+            }
             skipped += 1;
             continue;
         }
+        entries.push(Included {
+            id: record.id.ok_or("passport_storage")?,
+            title: record.title,
+            category: record.category,
+            start: content.len() + usize::from(json_format && written > 0),
+            end: content.len() + fragment.len(),
+        });
         content.push_str(&fragment);
         written += 1;
     }
@@ -308,6 +338,8 @@ pub fn build(conn: &Connection, project: &str, spec: &Spec) -> Result<Preview> {
     blocked |= has_secret(&content);
     if blocked {
         content.clear();
+        entries.clear();
+        large.clear();
     }
     let hash = digest(format!("acc-passport-v1\0{stamp}\0{content}").as_bytes());
     Ok(Preview {
@@ -319,5 +351,7 @@ pub fn build(conn: &Connection, project: &str, spec: &Spec) -> Result<Preview> {
         skipped,
         content,
         file_name,
+        entries,
+        large,
     })
 }

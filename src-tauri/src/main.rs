@@ -304,10 +304,11 @@ fn main() {
             app.manage(cache);
             app.manage(state);
             app.manage(monitor);
-            app.manage(connect);
+            app.manage(connect.clone());
             app.manage(machine);
             app.manage(passport_commands::Passport::new(
                 scheduler_directory.as_deref(),
+                connect,
             ));
             app.manage(scheduler);
             app.manage(background.clone());
@@ -341,6 +342,7 @@ fn main() {
             time_machine,
             passport_commands::passport,
             passport_commands::passport_pick,
+            passport_commands::passport_checkpoints,
             passport_commands::passport_import,
             passport_commands::passport_export,
             timeline_pick_folder
