@@ -1,0 +1,45 @@
+@layer components {
+  .smart-home,.smart-documents,.smart-document { display:grid; gap:var(--ds-gap); min-width:0; }
+  .smart-overview h2 { font-size:clamp(1.2rem,2.4vw,1.8rem); margin-block-end:.35rem; }
+  .smart-version { margin-inline-start:.6rem; color:var(--ds-muted); font-size:.8rem; }
+  .smart-stats { grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr)); }
+  .smart-actions,.smart-context-summary {
+    display:grid; gap:var(--ds-gap); grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  }
+  .smart-action {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:.7rem; align-items:start;
+    text-align:start; min-height:5rem; padding:.9rem; color:var(--ds-text); cursor:pointer;
+  }
+  .smart-action > span > span { display:block; margin-block-start:.2rem; color:var(--ds-muted); }
+  .smart-action:enabled:hover { background:var(--ds-elevated); border-color:var(--ds-focus); }
+  .smart-action:disabled { opacity:.62; cursor:default; }
+  .smart-steps,.smart-document-heading { display:flex; flex-wrap:wrap; gap:.5rem 1rem; color:var(--ds-muted); }
+  .smart-steps [aria-current] { color:var(--ds-text); font-weight:650; }
+  .smart-document-heading { justify-content:space-between; overflow-wrap:anywhere; }
+  .smart-document-heading strong { color:var(--ds-text); }
+  .smart-context-summary>section { background:var(--ds-background); padding:.75rem; border-radius:var(--ds-radius); }
+  .passport-change { border-top: 1px solid var(--ds-border); padding-block: .4rem; overflow-wrap: anywhere; }
+  .passport-change summary { cursor: pointer; }
+  .passport-checkpoints { max-height: 16rem; overflow: auto; margin-block: .35rem; }
+  .passport-preview {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 22rem;
+    overflow: auto;
+    margin-block: .4rem;
+    padding: .75rem;
+    border: 1px solid var(--ds-border);
+    border-radius: var(--ds-radius);
+    background: var(--ds-background);
+  }
+  .passport-details, .passport-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: var(--ds-gap);
+    overflow-wrap: anywhere;
+  }
+  .passport-details dt { color: var(--ds-muted); }
+  .passport-details dd { white-space: pre-wrap; }
+  .passport-group { border: 1px solid var(--ds-border); border-radius: var(--ds-radius); padding: .6rem; min-width: 0; }
+  .passport-group legend { padding-inline: .35rem; }
+}

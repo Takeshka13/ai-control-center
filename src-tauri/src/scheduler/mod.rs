@@ -76,6 +76,10 @@ pub struct JobInput {
     pub access: Access,
     #[serde(default, skip_serializing)]
     pub consent_write: bool,
+    #[serde(default, skip_serializing)]
+    pub passport: Option<Box<crate::passport::Approval>>,
+    #[serde(default, skip_serializing)]
+    pub detach_passport: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -112,6 +116,19 @@ pub struct Job {
     input: JobInput,
     status: String,
     updated_at: i64,
+    passport_attached: bool,
+    passport_changed: bool,
+    context_version: Option<ContextVersion>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContextVersion {
+    id: i64,
+    created: i64,
+    bytes: i64,
+    tokens_approx: i64,
+    preset: String,
 }
 
 #[derive(Serialize)]
@@ -130,7 +147,36 @@ pub struct Run {
     events: u32,
     model: Option<String>,
     total_tokens: Option<i64>,
+    tokens: Option<TokenDetails>,
     comparison: Option<RunComparison>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TokenDetails {
+    total_tokens: i64,
+    input_tokens: Option<i64>,
+    cached_input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    reasoning_output_tokens: Option<i64>,
+}
+
+impl TokenDetails {
+    fn observed(value: &serde_json::Value) -> Option<Self> {
+        let count = |key| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_i64)
+                .filter(|n| (0..=1_000_000_000).contains(n))
+        };
+        Some(Self {
+            total_tokens: count("totalTokens")?,
+            input_tokens: count("inputTokens"),
+            cached_input_tokens: count("cachedInputTokens"),
+            output_tokens: count("outputTokens"),
+            reasoning_output_tokens: count("reasoningOutputTokens"),
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -232,6 +278,18 @@ struct Reporter {
 }
 
 impl Reporter {
+    fn passport_dispatch(&self, input: &JobInput) -> Result<Option<String>> {
+        db(&self.store, |db| {
+            db.passport_dispatch(self.run, Some(input))
+        })
+    }
+    fn tokens(&self, tokens: &TokenDetails) -> Result<()> {
+        db(&self.store, |db| db.tokens(self.run, tokens))
+    }
+    fn passport_context(&self) -> Result<Option<String>> {
+        db(&self.store, |db| db.passport_context(self.run))
+    }
+
     fn usage(&self, model: Option<&str>, tokens: Option<i64>) -> Result<()> {
         db(&self.store, |db| db.usage(self.run, model, tokens))
     }
@@ -557,6 +615,16 @@ async fn run_claim(
         run: claim.run,
         allow_unknown_quota: claim.confirm_unknown && claim.job.input.access == Access::ReadOnly,
     };
+    if let Err(error) = report.passport_context() {
+        if db(&store, |db| {
+            db.finish(&claim, Outcome::error("requiresConfirmation", error), now())
+        })
+        .is_ok()
+        {
+            event(Kind::Confirmation);
+        }
+        return (job, claim.run);
+    }
     let input = claim.job.input.clone();
     let workspace = tokio::task::spawn_blocking(move || prepare(&input, job)).await;
     let mut comparison = None;

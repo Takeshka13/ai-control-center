@@ -30,6 +30,10 @@ The projections omit host/user names, prompts, responses, local paths, command a
 
 The optional scheduler field contains only mode and aggregate counts of queued, running, completed and failed or interrupted tasks. It carries no task identifiers or execution details.
 
+### Passport summary
+
+The overview receives an optional read-only summary with the number of unarchived passports, current entries, entries awaiting review and the last update time. Rust computes these four fields from local SQLite after startup and relevant changes, then publishes them over the existing feed. Memory text, secrets, project names, paths, prompts, versions and editing commands stay off the mobile transport.
+
 ## PWA and next steps
 
 A web app manifest, icons and a secure-context-only service worker are included. The service worker does not cache telemetry or provide offline monitoring. Regular HTTP on a LAN IP is generally not a secure context on Android. Use the browser or full-screen mode for this stage. Trusted HTTPS and validation of installed PWA behavior on physical devices remain future work.

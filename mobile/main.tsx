@@ -620,6 +620,17 @@ function App() {
                     </dl>
                   </article>
                 )}
+                {frame?.passport && (
+                  <article className="mobile-card">
+                    <h2>AI Passport</h2>
+                    <dl>
+                      <div><dt>{locale === "ru" ? "Паспорта" : "Passports"}</dt><dd>{present ? number.format(frame.passport.passports) : "—"}</dd></div>
+                      <div><dt>{locale === "ru" ? "Актуальные записи" : "Current entries"}</dt><dd>{present ? number.format(frame.passport.activeEntries) : "—"}</dd></div>
+                      <div><dt>{locale === "ru" ? "На проверке" : "Needs review"}</dt><dd>{present ? number.format(frame.passport.reviewEntries) : "—"}</dd></div>
+                    </dl>
+                    <p>{present && frame.passport.updatedAt ? date.format(frame.passport.updatedAt) : present ? c.missing : c.stale}</p>
+                  </article>
+                )}
                 <h2>{c.tools}</h2>
                 <div className="mobile-grid">
                   {tools.length ? (

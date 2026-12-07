@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ai-control-center"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -45,6 +45,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
+ "toml",
  "tower",
  "webview2-com-sys",
  "windows",

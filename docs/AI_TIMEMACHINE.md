@@ -21,3 +21,7 @@ On partial failure, TimeMachine tries to roll back the completed work. If the jo
 ## Codex activity
 
 The optional mode is off for each new project. It uses recent task lifecycle records and a local absolute working directory from the existing passive Codex adapter. The directory must match a protected root or its descendants. Task and phase identities are deduplicated in SQLite. A bounded queue and a one-minute per-project cooldown can skip bursts or completion events close to their start. Codex activity may already have changed files when a start record is visible. Use a manual checkpoint before starting an agent when a known baseline is required.
+
+## Passport links
+
+Passport and Handoff select checkpoints from the same registered project. The link opens the TimeMachine history at the selected checkpoint, where users can view its details and compare files. Deleting a checkpoint leaves its Passport link marked unavailable. Creating, editing and reviewing a link does not change the workspace.

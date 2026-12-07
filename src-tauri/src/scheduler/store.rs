@@ -1,8 +1,9 @@
 use super::night::{self, Night, Report};
 use super::{
     Access, Job, JobInput, Limits, Mode, Outcome, Quota, Result, Run, RunComparison, Settings,
-    Summary, View,
+    Summary, TokenDetails, View,
 };
+use crate::passport;
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::{
     fs::{File, OpenOptions},
@@ -10,14 +11,23 @@ use std::{
     time::Duration,
 };
 
-const JOB_COLUMNS: &str = "id,name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at,workspace_write";
+const JOB_COLUMNS: &str = "id,name,description,prompt,project,tool,priority,scheduled_at,queue_order,dependency,automatic,checkpoint,retries,timeout_minutes,status,updated_at,workspace_write,
+    EXISTS(SELECT 1 FROM scheduler_passport WHERE job=j.id),
+    EXISTS(SELECT 1 FROM scheduler_passport a
+        LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
+        LEFT JOIN scheduler_context c ON c.job=a.job
+        WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project OR c.version IS NULL))";
+const STALE_PASSPORT: &str = "EXISTS(SELECT 1 FROM scheduler_passport a
+    LEFT JOIN passports p ON p.project=a.project AND p.archived=0 AND hex(p.epoch)||':'||p.revision=a.stamp
+    LEFT JOIN scheduler_context c ON c.job=a.job
+    WHERE a.job=j.id AND (p.project IS NULL OR a.project<>j.project OR c.version IS NULL))";
 const EDITABLE: &str =
     "'draft','queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
 const PENDING: &str = "'queued','scheduled','waitingForQuota','paused','requiresConfirmation'";
 const JOB_LIMIT: u32 = 250;
 
 pub(super) struct Store {
-    conn: Connection,
+    pub(super) conn: Connection,
     _lock: Option<File>,
 }
 
@@ -74,6 +84,14 @@ impl Store {
         ) STRICT;",
         ))?;
         storage(tx.execute_batch(night::SCHEMA))?;
+        storage(tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS scheduler_token_details(
+            run INTEGER PRIMARY KEY REFERENCES scheduler_runs(id) ON DELETE CASCADE,
+            total INTEGER NOT NULL, details TEXT NOT NULL);",
+        ))?;
+        passport::migrate(&tx)?;
+        storage(tx.execute("UPDATE scheduler_passport SET body='' WHERE body<>''", []))?;
+        passport::history::prune(&tx, None)?;
         storage(tx.execute("UPDATE scheduler_nights SET stop='restart' WHERE stop IS NULL AND night IN (
             SELECT nr.night FROM scheduler_night_runs nr JOIN scheduler_runs r ON r.id=nr.run WHERE r.ended_at IS NULL
         )", []))?;
@@ -122,6 +140,26 @@ impl Store {
             self.conn
                 .transaction_with_behavior(TransactionBehavior::Immediate),
         )?;
+        let context = input
+            .passport
+            .as_ref()
+            .map(|approval| {
+                if approval.spec.format != "codex" {
+                    return Err("passport_invalid");
+                }
+                passport::approve(&tx, &input.project, approval)
+            })
+            .transpose()?;
+        if let Some(id) = id {
+            let attached: bool = storage(tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scheduler_passport WHERE job=?1)",
+                [id],
+                |r| r.get(0),
+            ))?;
+            if attached && context.is_none() && !input.detach_passport {
+                return Err("passport_confirm");
+            }
+        }
         if let Some(dep) = input.dependency {
             let exists: bool = storage(tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM scheduler_jobs WHERE id=?1)",
@@ -169,7 +207,7 @@ impl Store {
         ];
         let changed = if id.is_some() {
             storage(tx.execute(&format!(
-                "UPDATE scheduler_jobs SET name=?1,description=?2,prompt=?3,project=?4,tool=?5,priority=?6,scheduled_at=?7,queue_order=?8,dependency=?9,automatic=?10,checkpoint=?11,retries=?12,timeout_minutes=?13,status=?14,updated_at=?15,workspace_write=?16,manual=0,retry_after=0,retry_count=0 WHERE id=?17 AND status IN ({EDITABLE})"
+                "UPDATE scheduler_jobs AS j SET name=?1,description=?2,prompt=?3,project=?4,tool=?5,priority=?6,scheduled_at=?7,queue_order=?8,dependency=?9,automatic=?10,checkpoint=?11,retries=?12,timeout_minutes=?13,status=?14,updated_at=?15,workspace_write=?16,manual=0,retry_after=0,retry_count=0 WHERE id=?17 AND (status IN ({EDITABLE}) OR (status IN ('failed','interrupted') AND {STALE_PASSPORT}))"
             ), values))?
         } else {
             let count: u32 =
@@ -188,7 +226,53 @@ impl Store {
         if let Some(id) = id {
             storage(tx.execute("DELETE FROM scheduler_night_jobs WHERE job=?1", [id]))?;
         }
+        let job = id.unwrap_or_else(|| tx.last_insert_rowid());
+        if let Some(context) = context {
+            let spec = &input.passport.as_ref().ok_or("passport_confirm")?.spec;
+            let version = passport::history::record(&tx, &input.project, spec, &context)?;
+            storage(tx.execute("INSERT INTO scheduler_passport VALUES(?1,?2,?3,?4,'')
+                ON CONFLICT(job) DO UPDATE SET project=excluded.project,stamp=excluded.stamp,hash=excluded.hash,body=''",
+                params![job,input.project,context.stamp,context.hash]))?;
+            storage(tx.execute("INSERT INTO scheduler_context VALUES(?1,?2,?3,?4)
+                ON CONFLICT(job) DO UPDATE SET version=excluded.version,authorization=excluded.authorization,approved=excluded.approved",
+                params![job,version,authorization(&input,version,&context.hash),now/1000]))?;
+        } else if input.detach_passport {
+            storage(tx.execute("DELETE FROM scheduler_passport WHERE job=?1", [job]))?;
+            storage(tx.execute("DELETE FROM scheduler_context WHERE job=?1", [job]))?;
+        }
         storage(tx.commit())
+    }
+
+    pub fn passport_context(&self, run: i64) -> Result<Option<String>> {
+        self.passport_dispatch(run, None)
+    }
+
+    pub fn passport_dispatch(&self, run: i64, actual: Option<&JobInput>) -> Result<Option<String>> {
+        let tx = storage(self.conn.unchecked_transaction())?;
+        let (job,stale) = storage(tx.query_row(&format!("SELECT {JOB_COLUMNS},{STALE_PASSPORT}
+            FROM scheduler_jobs j WHERE j.id=(SELECT job FROM scheduler_runs WHERE id=?1 AND ended_at IS NULL)"),
+            [run], |row| Ok((read_job(row)?,row.get::<_,bool>(19)?))))?;
+        if stale || job.status != "running" {
+            return Err("passport_changed");
+        }
+        if !job.passport_attached {
+            return Ok(None);
+        }
+        let (version, authorized, stamp, hash, body, digest): (i64,String,String,String,String,String) = storage(tx.query_row(
+            "SELECT c.version,c.authorization,a.stamp,a.hash,b.content,v.digest
+             FROM scheduler_context c JOIN scheduler_passport a USING(job) JOIN passport_version v ON v.id=c.version
+             AND v.project=a.project AND v.stamp=a.stamp AND v.hash=a.hash
+             JOIN passport_package_body b ON b.project=v.project AND b.digest=v.digest WHERE c.job=?1",
+            [job.id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?)))
+            .optional())?.ok_or("passport_changed")?;
+        if !passport::approved_bytes(&stamp, &hash, &body)
+            || passport::digest(body.as_bytes()) != digest
+            || authorization(&job.input, version, &hash) != authorized
+            || actual.is_some_and(|input| authorization(input, version, &hash) != authorized)
+        {
+            return Err("passport_changed");
+        }
+        Ok(Some(body))
     }
 
     fn read_settings(conn: &Connection) -> Result<Settings> {
@@ -228,16 +312,21 @@ impl Store {
         confirm_write: bool,
         now: i64,
     ) -> Result<()> {
-        let write: bool = storage(
+        let (write, stale): (bool, bool) = storage(
             self.conn
                 .query_row(
-                    "SELECT workspace_write FROM scheduler_jobs WHERE id=?1",
+                    &format!(
+                        "SELECT workspace_write,{STALE_PASSPORT} FROM scheduler_jobs j WHERE id=?1"
+                    ),
                     [id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional(),
         )?
         .ok_or("state")?;
+        if stale {
+            return Err("passport_changed");
+        }
         if write && !confirm_write {
             return Err("write_consent");
         }
@@ -350,6 +439,8 @@ impl Store {
                 .transaction_with_behavior(TransactionBehavior::Immediate),
         )?;
         let settings = Self::read_settings(&tx)?;
+        storage(tx.execute(&format!("UPDATE scheduler_jobs AS j SET status='requiresConfirmation',manual=0,updated_at=?1
+            WHERE status IN ({PENDING}) AND (status<>'requiresConfirmation' OR manual>0) AND {STALE_PASSPORT}"), [now]))?;
         let night = Self::night(&tx)?;
         let window = night.current();
         let is_night = window.is_some();
@@ -433,7 +524,7 @@ impl Store {
             } else {
                 settings.enabled
             };
-        let eligibility = "j.status IN ('queued','waitingForQuota','requiresConfirmation')
+        let eligibility = format!("j.status IN ('queued','waitingForQuota','requiresConfirmation')
             AND ((j.manual>0 AND NOT ?5) OR (j.automatic=1 AND ?2 AND (
                  (NOT ?6 AND NOT ?5) OR
                  EXISTS(SELECT 1 FROM scheduler_night_jobs n WHERE n.job=j.id)=?5
@@ -441,7 +532,8 @@ impl Store {
             AND (j.manual>0 OR j.scheduled_at IS NULL OR j.scheduled_at<=?1)
             AND j.retry_after<=?1
             AND (j.dependency IS NULL OR EXISTS (SELECT 1 FROM scheduler_jobs d WHERE d.id=j.dependency AND d.status='completed'))
-            AND NOT EXISTS (SELECT 1 FROM scheduler_jobs r WHERE r.status='running' AND r.project=j.project)";
+            AND NOT EXISTS (SELECT 1 FROM scheduler_jobs r WHERE r.status='running' AND r.project=j.project)
+            AND NOT ({STALE_PASSPORT})");
         let target = match quota {
             Quota::Unknown => "requiresConfirmation",
             Quota::Exhausted => "waitingForQuota",
@@ -459,7 +551,7 @@ impl Store {
         ), params![now,allow_auto,target,allow,is_night,night.enabled]))?;
         let candidate = storage(tx.query_row(&format!(
             "SELECT {JOB_COLUMNS},manual FROM scheduler_jobs j WHERE {eligibility} AND j.manual>=?3 AND ?4=1 ORDER BY j.priority DESC,j.queue_order,j.id LIMIT 1"
-        ), params![now,allow_auto,allow,1,is_night,night.enabled], |r| Ok((read_job(r)?, r.get::<_, u8>(17)?)))
+        ), params![now,allow_auto,allow,1,is_night,night.enabled], |r| Ok((read_job(r)?, r.get::<_, u8>(19)?)))
         .optional())?;
         let Some((job, manual)) = candidate else {
             storage(tx.commit())?;
@@ -582,11 +674,34 @@ impl Store {
         executor_available: bool,
     ) -> Result<View> {
         let mut jobs = storage(self.conn.prepare(&format!(
-            "SELECT {JOB_COLUMNS} FROM scheduler_jobs ORDER BY priority DESC,queue_order,id"
+            "SELECT {JOB_COLUMNS} FROM scheduler_jobs j ORDER BY priority DESC,queue_order,id"
         )))?;
-        let jobs = storage(storage(jobs.query_map([], read_job))?.collect())?;
-        let mut runs = storage(self.conn.prepare("SELECT r.id,r.job,r.status,r.started_at,r.ended_at,r.checkpoint,r.session,r.result,r.error,e.turn,coalesce(e.events,0),u.model,u.total,e.comparison
-            FROM scheduler_runs r LEFT JOIN scheduler_run_evidence e ON e.run=r.id LEFT JOIN scheduler_run_usage u ON u.run=r.id ORDER BY r.id DESC LIMIT 80"))?;
+        let mut jobs: Vec<Job> = storage(storage(jobs.query_map([], read_job))?.collect())?;
+        let mut context = storage(self.conn.prepare(
+            "SELECT c.job,v.id,c.approved,v.bytes,v.tokens,v.preset
+            FROM scheduler_context c JOIN passport_version v ON v.id=c.version",
+        ))?;
+        let metadata = storage(
+            storage(context.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    super::ContextVersion {
+                        id: row.get(1)?,
+                        created: row.get(2)?,
+                        bytes: row.get(3)?,
+                        tokens_approx: row.get(4)?,
+                        preset: row.get(5)?,
+                    },
+                ))
+            }))?
+            .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>(),
+        )?;
+        for job in &mut jobs {
+            job.context_version = metadata.get(&job.id).cloned();
+        }
+        let mut runs = storage(self.conn.prepare("SELECT r.id,r.job,r.status,r.started_at,r.ended_at,r.checkpoint,r.session,r.result,r.error,e.turn,coalesce(e.events,0),u.model,u.total,e.comparison,t.details
+            FROM scheduler_runs r LEFT JOIN scheduler_run_evidence e ON e.run=r.id LEFT JOIN scheduler_run_usage u ON u.run=r.id
+            LEFT JOIN scheduler_token_details t ON t.run=r.id ORDER BY r.id DESC LIMIT 80"))?;
         let runs = storage(
             storage(runs.query_map([], |r| {
                 Ok(Run {
@@ -603,6 +718,9 @@ impl Store {
                     events: r.get(10)?,
                     model: r.get(11)?,
                     total_tokens: r.get(12)?,
+                    tokens: r
+                        .get::<_, Option<String>>(14)?
+                        .and_then(|details| serde_json::from_str(&details).ok()),
                     comparison: read_comparison(r, 13)?,
                 })
             }))?
@@ -633,6 +751,25 @@ impl Store {
             params![run, model, total],
         ))?;
         Ok(())
+    }
+
+    pub fn tokens(&mut self, run: i64, tokens: &TokenDetails) -> Result<()> {
+        let details = serde_json::to_string(tokens).map_err(|_| "storage")?;
+        let tx = storage(self.conn.transaction())?;
+        storage(tx.execute("INSERT INTO scheduler_token_details VALUES(?1,?2,?3)
+            ON CONFLICT(run) DO UPDATE SET total=excluded.total,details=CASE WHEN excluded.total>total THEN excluded.details
+             ELSE json_patch(details,json_remove(excluded.details,
+                CASE WHEN json_extract(excluded.details,'$.inputTokens') IS NULL THEN '$.inputTokens' ELSE '$._' END,
+                CASE WHEN json_extract(excluded.details,'$.cachedInputTokens') IS NULL THEN '$.cachedInputTokens' ELSE '$._' END,
+                CASE WHEN json_extract(excluded.details,'$.outputTokens') IS NULL THEN '$.outputTokens' ELSE '$._' END,
+                CASE WHEN json_extract(excluded.details,'$.reasoningOutputTokens') IS NULL THEN '$.reasoningOutputTokens' ELSE '$._' END))
+             END WHERE excluded.total>=total", params![run,tokens.total_tokens,details]))?;
+        storage(tx.execute(
+            "INSERT INTO scheduler_run_usage VALUES(?1,NULL,?2)
+            ON CONFLICT(run) DO UPDATE SET total=max(coalesce(total,0),excluded.total)",
+            params![run, tokens.total_tokens],
+        ))?;
+        storage(tx.commit())
     }
 
     fn report(&self) -> Result<Option<Report>> {
@@ -740,10 +877,35 @@ fn read_job(r: &Row<'_>) -> rusqlite::Result<Job> {
                 Access::ReadOnly
             },
             consent_write: false,
+            passport: None,
+            detach_passport: false,
         },
         status: r.get(14)?,
         updated_at: r.get(15)?,
+        passport_attached: r.get(17)?,
+        passport_changed: r.get(18)?,
+        context_version: None,
     })
+}
+
+fn authorization(input: &JobInput, version: i64, hash: &str) -> String {
+    let data = serde_json::json!([
+        version,
+        hash,
+        input.project,
+        input.tool,
+        input.prompt,
+        input.access,
+        input.checkpoint,
+        input.timeout_minutes,
+        input.retries,
+        input.scheduled_at,
+        input.automatic,
+        input.dependency,
+        input.priority,
+        input.queue_order
+    ]);
+    passport::digest(data.to_string().as_bytes())
 }
 
 fn read_comparison(r: &Row<'_>, index: usize) -> rusqlite::Result<Option<RunComparison>> {

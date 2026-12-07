@@ -6,6 +6,131 @@ fn memory() -> Store {
     Store::init(Connection::open_in_memory().unwrap(), None).unwrap()
 }
 
+#[test]
+fn passport_attachment_is_scoped_and_rechecked_during_claim_and_dispatch() {
+    use crate::passport::{self, Action, Approval, Spec};
+    let mut store = memory();
+    let save_card = |store: &mut Store, project, name| {
+        passport::execute(
+            &mut store.conn,
+            project,
+            serde_json::from_value::<Action>(serde_json::json!({
+                "op":"save","card":{"name":name}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    };
+    save_card(&mut store, "project", "First");
+    save_card(&mut store, "other", "Other");
+    let spec = Spec {
+        format: "codex".into(),
+        ..Spec::default()
+    };
+    let preview = passport::build(&store.conn, "project", &spec).unwrap();
+    let mut job = input("approved");
+    job.passport = Some(Box::new(Approval {
+        spec: spec.clone(),
+        hash: preview.hash,
+        confirm: true,
+    }));
+    job.project = "other".into();
+    assert_eq!(
+        store.save(None, job.clone(), false, 1000),
+        Err("passport_changed")
+    );
+    job.project = "project".into();
+    let id = enqueue(&mut store, job.clone());
+    assert_eq!(
+        store.save(Some(id), input("implicit detach"), false, 1000),
+        Err("passport_confirm")
+    );
+    store.request(id, false, 1000).unwrap();
+    let claim = store
+        .claim_managed(1001, Quota::Available, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        store.passport_context(claim.run).unwrap().as_deref(),
+        Some(preview.content.as_str())
+    );
+    let version = store.view(None, Quota::Available, true).unwrap().jobs[0]
+        .context_version
+        .as_ref()
+        .unwrap()
+        .id;
+    assert_eq!(
+        passport::history::remove(&store.conn, "project", version),
+        Err("passport_version_unavailable")
+    );
+    let mut different = job.clone();
+    different.prompt = "Different prompt".into();
+    assert_eq!(
+        store.passport_dispatch(claim.run, Some(&different)),
+        Err("passport_changed")
+    );
+    save_card(&mut store, "project", "Changed during preparation");
+    assert_eq!(store.passport_context(claim.run), Err("passport_changed"));
+    store
+        .finish(
+            &claim,
+            Outcome::error("requiresConfirmation", "passport_changed"),
+            1002,
+        )
+        .unwrap();
+    assert_eq!(store.request(id, false, 1003), Err("passport_changed"));
+    assert!(store
+        .claim_managed(1003, Quota::Available, true)
+        .unwrap()
+        .is_none());
+    let view = store.view(None, Quota::Available, true).unwrap();
+    assert!(view.jobs[0].passport_attached && view.jobs[0].passport_changed);
+    assert_eq!(view.jobs[0].status, "requiresConfirmation");
+    let updated = passport::build(&store.conn, "project", &spec).unwrap();
+    job.passport = Some(Box::new(Approval {
+        spec,
+        hash: updated.hash,
+        confirm: true,
+    }));
+    store.save(Some(id), job, false, 1004).unwrap();
+    store.request(id, false, 1004).unwrap();
+    let claim = store
+        .claim_managed(1005, Quota::Available, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        store.passport_context(claim.run).unwrap().as_deref(),
+        Some(updated.content.as_str())
+    );
+}
+
+#[test]
+fn scheduler_keeps_latest_cumulative_token_breakdown_without_adding_subsets() {
+    let mut store = memory();
+    let id = enqueue(&mut store, input("usage"));
+    store.request(id, false, 1000).unwrap();
+    let claim = store
+        .claim_managed(1001, Quota::Available, true)
+        .unwrap()
+        .unwrap();
+    for value in [
+        serde_json::json!({"totalTokens": 70,"inputTokens":50,"cachedInputTokens":30,"outputTokens":20}),
+        serde_json::json!({"totalTokens": 70,"reasoningOutputTokens":10}),
+        serde_json::json!({"totalTokens": 50,"inputTokens":40}),
+    ] {
+        store
+            .tokens(claim.run, &TokenDetails::observed(&value).unwrap())
+            .unwrap();
+    }
+    let view = store.view(None, Quota::Available, true).unwrap();
+    assert_eq!(view.runs[0].total_tokens, Some(70));
+    let tokens = view.runs[0].tokens.as_ref().unwrap();
+    assert_eq!(tokens.input_tokens, Some(50));
+    assert_eq!(tokens.cached_input_tokens, Some(30));
+    assert_eq!(tokens.output_tokens, Some(20));
+    assert_eq!(tokens.reasoning_output_tokens, Some(10));
+}
+
 fn input(name: &str) -> JobInput {
     JobInput {
         name: name.into(),
@@ -23,6 +148,8 @@ fn input(name: &str) -> JobInput {
         timeout_minutes: 1,
         access: Access::ReadOnly,
         consent_write: false,
+        passport: None,
+        detach_passport: false,
     }
 }
 

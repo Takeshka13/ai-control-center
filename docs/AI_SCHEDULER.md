@@ -35,3 +35,13 @@ The desktop tray can keep authorized work running after the window is hidden. Ni
 ## Windows validation
 
 Codex CLI 0.169.0 completed two authorized turns on a disposable project. Both test sessions recorded `gpt-6.2-sol` in Codex metadata. The read-only turn returned the expected control string and left both original files unchanged. The write turn created only `result.txt` with the exact bytes `ACC_SCHEDULER_OK`. The latter run linked its committed checkpoint to a comparison showing one added file. Separate no-inference probes confirmed read-only write denial, workspace write allowance and write denial in a sibling folder.
+
+## AI Passport attachments
+
+Choose a registered project with an active passport, select a context preset, review the exact package and explicitly approve sending it to Codex. Saving a job links an immutable context version and binds its hash to the project, tool, prompt, file access, checkpoint policy and execution parameters. Scheduler validates this binding and reads the exact bytes in one SQLite snapshot immediately before dispatch. Changed or archived passports and memory invalidate approval. Edit the job to compare old and new content, review a fresh package or explicitly remove the attachment. Editing a task clears any saved night authorization for that task. Sandbox, approval, quota and TimeMachine policies continue to apply.
+
+Existing attachments from the initial Passport implementation require fresh review after migration because their legacy records have no immutable version manifest or job fingerprint. Jobs and execution history remain available for review. Selecting a historical version never reauthorizes a task.
+
+**Create Scheduler task** in Passport opens an unsaved task editor with the project, goal and suggested context. The editor rebuilds the preview and asks for its own consent to send the context. Saving a draft leaves execution and automation disabled. An accepted source update changes the passport revision and invalidates earlier approvals. Completed results can be edited before saving them as private memory.
+
+Run details show observed cumulative counters from the fresh managed Codex thread, where available. Each thread contains one managed turn. Repeated totals are coalesced, and cached input and reasoning output are displayed as reported subsets. These are usage observations, not quota or billing data. A run result can be saved manually as a private memory entry that needs review.
