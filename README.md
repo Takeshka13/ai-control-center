@@ -41,7 +41,7 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Themes | 14 appearance options | Available |
 | AI Scheduler | Managed Codex execution, queue, calendar and night automation | v0.2.0 RC |
 | Background automation | System tray, startup, notifications and morning reports | v0.2.0 RC |
-| AI Passport | Shared context and portable AI memory | Planned |
+| AI Passport | Guided project memory, context selection and handoff | v0.3.0 RC |
 | AI Doctor | AI tool diagnostics and troubleshooting | Planned |
 | AI Guild | Visual AI agent workspace | Planned |
 | AI Game Mode | System resource management | Planned |
@@ -49,6 +49,36 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Extensions | Community-powered extension system | Planned |
 
 ## Screenshots
+
+### New in v0.3.0 — Smart AI Passport
+
+[![Smart AI Passport](docs/media/01-passport-home.png)](docs/media/01-passport-home.png)
+
+| Guided setup | Document refresh |
+|:---:|:---:|
+| [![Guided setup](docs/media/02-onboarding.png)](docs/media/02-onboarding.png) | [![Document refresh](docs/media/03-memory-refresh.png)](docs/media/03-memory-refresh.png) |
+
+| New AI session | Context preview |
+|:---:|:---:|
+| [![New AI session](docs/media/04-new-session.png)](docs/media/04-new-session.png) | [![Context preview](docs/media/05-context-preview.png)](docs/media/05-context-preview.png) |
+
+| Scheduler draft | Agent handoff |
+|:---:|:---:|
+| [![Scheduler draft](docs/media/06-scheduler-draft.png)](docs/media/06-scheduler-draft.png) | [![Agent handoff](docs/media/07-handoff.png)](docs/media/07-handoff.png) |
+
+<details>
+<summary>Russian interface and advanced tools</summary>
+
+[![Russian interface](docs/media/08-passport-ru.png)](docs/media/08-passport-ru.png)
+
+| Context version comparison | Mobile overview |
+|:---:|:---:|
+| [![Context comparison](docs/media/05-comparison.png)](docs/media/05-comparison.png) | <img src="docs/media/08-mobile-overview.png" width="260" alt="Mobile Passport overview"> |
+
+Advanced tools shown with earlier RC1 QA data.
+</details>
+
+*Actual Windows RC2 screenshots with a synthetic demonstration project.*
 
 ### New in v0.2.0 — Scheduler & background automation
 
@@ -173,6 +203,21 @@ The PC must remain awake and the application must be running for scheduled work.
 
 [Background automation](docs/BACKGROUND_AUTOMATION.md) · [Notifications](docs/NOTIFICATIONS.md)
 
+## AI Passport — new in v0.3.0
+
+Keep project knowledge ready when you switch AI assistants or start a new session.
+
+1. Choose a project folder and review the suggested documentation and metadata.
+2. Build local project memory from approved documents and your own notes.
+3. Choose an AI tool and describe the next task. Passport suggests relevant records locally, explains its selection and previews the exact context.
+4. Approve and copy or save the package for a new Codex, Claude Code or other assistant session, or attach it to a Scheduler draft.
+
+Refresh changed documents on demand, compare context versions, prepare handoffs and link TimeMachine checkpoints. Existing advanced memory tools remain available. Scheduler checks approved context before execution and requires fresh approval after changes.
+
+Imports start private. Only approved shareable current records enter exported memory. Export to an external session is manual; no new model requests are required to prepare context. SQLite has no application-level encryption, secret checks are heuristic and token estimates are approximate.
+
+[Quick start (Russian)](docs/AI_PASSPORT_QUICK_START.md) · [AI Passport](docs/AI_PASSPORT.md) · [Context formats](docs/AI_CONTEXT_FORMAT.md)
+
 ## Make it yours
 
 Choose from 14 appearance options:
@@ -198,6 +243,8 @@ Includes English and Russian localization, collapsible navigation and persistent
 
 Designed to stay lightweight while monitoring your AI workflow.
 
+The v0.3.0 RC2 short tray sample (15–19 s per scenario) averaged 0.34% host CPU and 147.59 MB private resident memory (150.21 MB peak), including WebView2. Long-duration memory stability on RC2 remains unconfirmed.
+
 A 15 min 35 s tray test of the preceding v0.2.0 development build averaged 0.196% host CPU and 130 MB private resident memory (159.34 MB peak), including WebView2. This was not a long-duration test of the final candidate. The historical v0.1.0 measurements are below.
 
 <div align="center">
@@ -220,9 +267,9 @@ Actual performance depends on your hardware and workload. Long-duration memory t
 
 Download the available Windows preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
 
-[v0.2.0 release candidate notes](docs/RELEASE_v0.2.0.md) · [v0.1.0 release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
+[v0.3.0 RC2 notes and SHA-256 checksums](docs/RELEASE_v0.3.0.md) · [v0.2.0 release candidate notes](docs/RELEASE_v0.2.0.md) · [v0.1.0 release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
 
-The main branch contains the v0.2.0 candidate. Check Releases for published installers; source availability does not imply a binary release has been published.
+The main branch contains the v0.3.0 RC2 candidate. Check Releases for published installers; source availability does not imply a binary release has been published.
 
 | Package | Description |
 |---|---|
@@ -261,7 +308,7 @@ Release executables are currently unsigned. Full installation and removal testin
 - [x] First release candidate
 - [x] AI Scheduler (v0.2.0 candidate)
 - [x] Background automation and notifications (v0.2.0 candidate)
-- [ ] AI Passport
+- [x] AI Passport (v0.3.0 RC2)
 - [ ] AI Doctor
 - [ ] AI Guild
 - [ ] AI Game Mode
@@ -322,7 +369,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri info
 ```
 
-The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate passed 97 local automated tests. Both the develop push and pull-request Windows CI checks passed for the v0.2.0 source commit.
+The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate passed 97 local automated tests. The v0.3.0 RC2 candidate passed 121 local automated tests; Windows CI passed for its develop push, pull request and tag.
 
 ## Documentation
 
@@ -336,6 +383,9 @@ The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate pas
 | AI Scheduler | [AI_SCHEDULER.md](docs/AI_SCHEDULER.md) |
 | Background automation | [BACKGROUND_AUTOMATION.md](docs/BACKGROUND_AUTOMATION.md) |
 | Notifications | [NOTIFICATIONS.md](docs/NOTIFICATIONS.md) |
+| AI Passport | [AI_PASSPORT.md](docs/AI_PASSPORT.md) |
+| Passport quick start | [AI_PASSPORT_QUICK_START.md](docs/AI_PASSPORT_QUICK_START.md) |
+| Context formats | [AI_CONTEXT_FORMAT.md](docs/AI_CONTEXT_FORMAT.md) |
 | Roadmap | [ROADMAP.md](docs/ROADMAP.md) |
 | AI development team | [AI_TEAM.md](docs/AI_TEAM.md) |
 | Agent instructions | [AGENTS.md](AGENTS.md) |
