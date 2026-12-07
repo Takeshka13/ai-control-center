@@ -4,8 +4,9 @@ pub mod smart;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use bundle::has_secret;
+use bundle::CATEGORIES;
 pub use bundle::{approve, approved_bytes, build, digest, Approval, Preview, Spec, MAX_DOCUMENT};
-use bundle::{has_secret, CATEGORIES};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

@@ -113,6 +113,29 @@ pub struct Limits {
 }
 
 impl Limits {
+    pub(crate) fn add_doctor_evidence(&self, check: &mut crate::doctor::Check) {
+        check.last_at = Some(self.observed_at);
+        for (window, usage, reset) in [
+            (&self.primary, "quotaPrimaryPercent", "quotaPrimaryReset"),
+            (
+                &self.secondary,
+                "quotaSecondaryPercent",
+                "quotaSecondaryReset",
+            ),
+        ] {
+            if let Some(window) = window {
+                if let Some(used) = window.used_percent.filter(|n| n.is_finite() && *n >= 0.0) {
+                    check
+                        .values
+                        .insert(usage.into(), (used * 100.0).round() as u64);
+                }
+                if let Some(at) = window.resets_at {
+                    check.values.insert(reset.into(), at);
+                }
+            }
+        }
+    }
+
     pub(crate) fn scheduler_reset(&self, now: u64) -> Option<u64> {
         if self.scheduler_state(now) != crate::scheduler::Quota::Exhausted {
             return None;
@@ -225,6 +248,10 @@ pub struct McpCall {
     finished_at: u64,
     duration_ms: Option<u64>,
     http_status: Option<u16>,
+    #[serde(skip)]
+    diagnostic: Option<crate::doctor::Rule>,
+    #[serde(skip)]
+    auto: bool,
     tokens: Option<Tokens>,
 }
 
@@ -280,6 +307,139 @@ pub struct ProviderSnapshot {
     revision: u32,
     updated_at: u64,
     tools: Vec<Tool>,
+}
+
+impl ProviderSnapshot {
+    pub fn doctor_checks(&self, now: u64) -> Vec<crate::doctor::Check> {
+        use crate::doctor::{self, Category, Check, Rule, Status as Health};
+        let mut checks = Vec::new();
+        for tool in &self.tools {
+            let age = now.saturating_sub(tool.updated_at);
+            let category = if tool.id == ToolId::FreeLlmApi {
+                Category::Providers
+            } else {
+                Category::Tools
+            };
+            let status = if self.updated_at == 0 || now.saturating_sub(self.updated_at) > 120_000 {
+                Health::Unknown
+            } else {
+                match (tool.installation, tool.process_status, tool.task_status) {
+                    (_, Status::Error, _) | (_, _, Status::Error) => Health::Warning,
+                    (Status::Installed, _, _) | (_, Status::Running, _) => Health::Healthy,
+                    (Status::Unavailable | Status::Unknown, _, _)
+                        if tool.capabilities.installation
+                            && tool.id != ToolId::FreeLlmApi
+                            && tool.sources.is_empty() =>
+                    {
+                        Health::NotInstalled
+                    }
+                    _ => Health::Unknown,
+                }
+            };
+            let mut item = Check::new(tool.name, category, Rule::Tool, status, "providers")
+                .number("ageMs", age)
+                .number("sources", tool.sources.len() as u64);
+            item.subject = Some(tool.name.into());
+            item.version = tool.version.as_deref().and_then(doctor::version);
+            if let Some(resources) = &tool.resources {
+                item = item.number("processes", resources.count as u64);
+                if let Some(memory) = resources
+                    .memory_bytes
+                    .filter(|_| resources.memory_samples == resources.count)
+                {
+                    item = item.number("workingBytes", memory);
+                }
+                if let Some(cpu) = resources
+                    .cpu_percent
+                    .filter(|value| value.is_finite() && resources.cpu_samples == resources.count)
+                {
+                    item = item.number("processCpuPercent", (cpu * 100.0).round() as u64);
+                }
+            }
+            if let Some(sessions) = &tool.sessions {
+                item = item
+                    .number("sessions", sessions.len() as u64)
+                    .number(
+                        "activeSessions",
+                        sessions
+                            .iter()
+                            .filter(|s| s.task.status == Status::Active)
+                            .count() as u64,
+                    )
+                    .number(
+                        "sessionErrors",
+                        sessions
+                            .iter()
+                            .filter(|s| s.task.status == Status::Error)
+                            .count() as u64,
+                    );
+            }
+            checks.push(item);
+            if tool.id != ToolId::FreeLlmApi {
+                continue;
+            }
+            let mut routing = Check::new(
+                "freellmapi-routing",
+                category,
+                Rule::Routing,
+                Health::Unknown,
+                "providers",
+            );
+            if let Some(usage) = &tool.service_usage {
+                routing = routing
+                    .number("requests", usage.requests)
+                    .number("inputTokens", usage.input_tokens)
+                    .number("outputTokens", usage.output_tokens);
+                routing.last_at = Some(usage.observed_at);
+            }
+            if let Some(calls) = &tool.calls {
+                routing = routing.number("calls", calls.len() as u64);
+                routing = routing
+                    .number(
+                        "autoCalls",
+                        calls.iter().filter(|call| call.auto).count() as u64,
+                    )
+                    .number(
+                        "modelObserved",
+                        calls.iter().filter(|call| call.model.is_some()).count() as u64,
+                    );
+                for (index, call) in calls.iter().take(24).enumerate() {
+                    let Some(rule) = call
+                        .http_status
+                        .and_then(doctor::http)
+                        .or(call.diagnostic)
+                        .or_else(|| {
+                            let model = call.model.as_deref()?;
+                            matches!(
+                                model,
+                                "omni-moderation-latest"
+                                    | "omni-moderation-2024-09-26"
+                                    | "text-embedding-3-small"
+                                    | "text-embedding-3-large"
+                                    | "text-embedding-ada-002"
+                            )
+                            .then_some(Rule::ModelMismatch)
+                        })
+                    else {
+                        continue;
+                    };
+                    let mut item = Check::new(
+                        format!("provider-http-{index}"),
+                        category,
+                        rule,
+                        Health::Warning,
+                        "providers",
+                    );
+                    item.subject = Some("FreeLLMAPI".into());
+                    item.last_at = Some(call.finished_at);
+                    item.elapsed_ms = call.duration_ms.unwrap_or_default();
+                    checks.push(item);
+                }
+            }
+            checks.push(routing);
+        }
+        checks
+    }
 }
 
 #[derive(Serialize)]

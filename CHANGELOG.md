@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- Added AI Doctor for on-demand AI tool and module diagnostics, passive MCP configuration inspection, and separately authorized loopback connectivity checks.
+- Added bounded local log classification, private diagnostic history, and reviewed Markdown and JSON reports with optional AI Passport saving.
+- Added a restricted AI Doctor summary to AI Connect.
+
 ## 0.3.0 (unreleased)
 
 - Added AI Passport with per-project memory, local full-text search, reviewed file imports, handoff and portable context export.

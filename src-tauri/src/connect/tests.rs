@@ -381,3 +381,35 @@ async fn passport_publish_contains_only_counts_and_stops_cleanly() {
     service.stop().await;
     assert!(service.shared().is_none());
 }
+
+#[tokio::test]
+async fn doctor_reports_port_conflict_and_publishes_only_the_mobile_summary() {
+    use crate::doctor::{Report, Rule, Status};
+    let service = service();
+    let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    assert_eq!(service.start_on(local(), port).await, Err("port_busy"));
+    let checks = service.doctor_checks();
+    assert_eq!(checks[0].rule, Rule::Port);
+    assert_eq!(checks[0].status, Status::Error);
+    let report = Report {
+        at: 77,
+        duration_ms: 2,
+        checks,
+        scope: crate::doctor::Category::Application,
+    };
+    service.publish_doctor(Some(report.mobile()));
+    service.start_on(local(), 0).await.unwrap();
+    service.seed(None, None);
+    let shared = service.shared().unwrap();
+    let frame: Value = serde_json::from_str(shared.frames.borrow().as_ref().unwrap()).unwrap();
+    assert_eq!(
+        frame["doctor"],
+        json!({"status":"error","warnings":0,"errors":1,"checkedAt":77,"attention":true})
+    );
+    assert_eq!(service.doctor_checks()[0].status, Status::Healthy);
+    service.publish_doctor(None);
+    let frame: Value = serde_json::from_str(shared.frames.borrow().as_ref().unwrap()).unwrap();
+    assert!(frame.get("doctor").is_none());
+    service.stop().await;
+}

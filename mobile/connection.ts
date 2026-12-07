@@ -74,6 +74,7 @@ export type Frame = {
     failed: number;
   };
   passport?: { passports: number; activeEntries: number; reviewEntries: number; updatedAt: number | null };
+  doctor?: { status: "healthy" | "warning" | "error" | "unknown" | "notChecked"; warnings: number; errors: number; checkedAt: number; attention: boolean };
   events: { id: number; at: number; tool: string; kind: string }[];
   notices?: { id: number; at: number; kind: NoticeKind }[];
 };
@@ -115,6 +116,12 @@ export function parseFrame(value: unknown): Frame | null {
     [frame.passport.passports, frame.passport.activeEntries, frame.passport.reviewEntries]
       .some((value) => !Number.isSafeInteger(value) || value < 0) ||
     (frame.passport.updatedAt !== null && (!Number.isSafeInteger(frame.passport.updatedAt) || frame.passport.updatedAt < 0))
+  )) return null;
+  if (frame.doctor !== undefined && (
+    !frame.doctor || Object.keys(frame.doctor).length !== 5 ||
+    !["healthy", "warning", "error", "unknown", "notChecked"].includes(frame.doctor.status) ||
+    [frame.doctor.warnings, frame.doctor.errors, frame.doctor.checkedAt].some((value) => !Number.isSafeInteger(value) || value < 0) ||
+    frame.doctor.attention !== (frame.doctor.warnings > 0 || frame.doctor.errors > 0)
   )) return null;
   if (frame.notices !== undefined && (!Array.isArray(frame.notices) || frame.notices.length > 16 ||
     frame.notices.some((notice) => !notice || !Number.isSafeInteger(notice.id) || !Number.isFinite(notice.at) ||

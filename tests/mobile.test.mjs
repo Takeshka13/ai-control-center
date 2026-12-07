@@ -35,6 +35,13 @@ test("the Passport projection retains only well-formed aggregate counts", () => 
   assert.equal(parseFrame({ ...frame, passport: { ...passport, updatedAt: "8500" } }), null);
 });
 
+test("the Doctor mobile projection excludes findings and rejects inconsistent attention", () => {
+  const doctor = { status: "warning", warnings: 1, errors: 0, checkedAt: 8500, attention: true };
+  assert.equal(parseFrame({ ...frame, doctor })?.doctor, doctor);
+  assert.equal(parseFrame({ ...frame, doctor: { ...doctor, log: "private" } }), null);
+  assert.equal(parseFrame({ ...frame, doctor: { ...doctor, attention: false } }), null);
+});
+
 test("mobile feed rejects incompatible frames and duplicate revisions", () => {
   assert.equal(parseFrame({ ...frame, schemaVersion: 9 }), null);
   assert.equal(parseFrame({ ...frame, revision: 0 }), null);

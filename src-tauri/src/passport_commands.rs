@@ -117,7 +117,7 @@ pub async fn passport_smart(
     .map_err(|_| "internal")?
 }
 
-fn owner(app: &AppHandle) -> isize {
+pub(crate) fn owner(app: &AppHandle) -> isize {
     #[cfg(windows)]
     {
         app.get_webview_window("main")
@@ -319,7 +319,7 @@ pub async fn passport_export(
 }
 
 #[cfg(windows)]
-fn clipboard(owner: isize, text: &str) -> Result<()> {
+pub(crate) fn clipboard(owner: isize, text: &str) -> Result<()> {
     use windows::Win32::{
         Foundation::{GlobalFree, HANDLE, HWND},
         System::{
@@ -356,6 +356,6 @@ fn clipboard(owner: isize, text: &str) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn clipboard(_: isize, _: &str) -> Result<()> {
+pub(crate) fn clipboard(_: isize, _: &str) -> Result<()> {
     Err("passport_clipboard")
 }

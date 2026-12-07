@@ -7,7 +7,7 @@
 | AI TimeMachine | Local checkpoints, file comparisons, protective snapshots and journaled restore. Optional checkpoints on observed Codex activity. |
 | AI Scheduler | Local persistent queue, calendar and managed Codex turns in read-only or explicitly authorized workspace-write mode. Additional executors, recurring schedules and interactive elevation are future work. |
 | AI Passport | Project passports, searchable local memory, import and portable context, handoff and explicit Scheduler attachments. |
-| AI Doctor | Diagnose configuration, connectivity and resource issues. |
+| AI Doctor | On-demand tool and module diagnostics, passive MCP configuration checks, consented loopback TCP probes, classified log tails and reviewed local reports. |
 | AI Guild | Manage agents and their collaboration roles. |
 | AI Game Mode | Manage resource policies for gaming or other foreground workloads. |
 | AI Capture | Capture user-selected context for supported workflows. |
@@ -28,4 +28,5 @@
 9. Implemented project passports and portable context for v0.3.0 development.
    - 9.1 adds immutable context history and comparisons, hardened Scheduler attachments, TimeMachine checkpoint links and privacy-filtered mobile counts for the local candidate.
    - 9.2 adds a simple Passport overview, guided setup, on-demand source refresh, local context suggestions and direct handoff to the Scheduler draft editor.
-10. Future work includes trusted HTTPS for AI Connect, the remaining modules and Linux and macOS portability testing.
+10. Added AI Doctor for v0.4.0 development. Future coverage includes verified MCP initialization and broader supported platform diagnostics.
+11. Future work includes trusted HTTPS for AI Connect, the remaining modules and Linux and macOS portability testing.

@@ -34,6 +34,8 @@ struct Frame<'a> {
     scheduler: crate::scheduler::Summary,
     #[serde(skip_serializing_if = "Option::is_none")]
     passport: Option<crate::passport::MobileSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doctor: Option<crate::doctor::MobileSummary>,
     events: &'a VecDeque<MobileEvent>,
     notices: &'a VecDeque<crate::notices::MobileNotice>,
 }
@@ -47,6 +49,7 @@ pub struct Feed {
     providers: Option<MobileProviders>,
     scheduler: crate::scheduler::Summary,
     passport: Option<crate::passport::MobileSummary>,
+    doctor: Option<crate::doctor::MobileSummary>,
     states: HashMap<ToolId, (Status, Status)>,
     events: VecDeque<MobileEvent>,
     notices: VecDeque<crate::notices::MobileNotice>,
@@ -64,6 +67,7 @@ impl Feed {
             providers: None,
             scheduler: crate::scheduler::Summary::default(),
             passport: None,
+            doctor: None,
             states: HashMap::new(),
             events: VecDeque::new(),
             notices: VecDeque::new(),
@@ -77,6 +81,10 @@ impl Feed {
 
     pub fn passport(&mut self, summary: Option<crate::passport::MobileSummary>) {
         self.passport = summary;
+    }
+
+    pub fn doctor(&mut self, summary: Option<crate::doctor::MobileSummary>) {
+        self.doctor = summary;
     }
 
     pub fn notice(&mut self, event: crate::notices::MobileNotice) {
@@ -132,6 +140,7 @@ impl Feed {
             providers: &self.providers,
             scheduler: self.scheduler,
             passport: self.passport,
+            doctor: self.doctor,
             events: &self.events,
             notices: &self.notices,
         };
@@ -147,13 +156,16 @@ impl Feed {
         &mut self,
         system: Option<&Sample>,
         providers: Option<&ProviderSnapshot>,
+        doctor: Option<crate::doctor::MobileSummary>,
         interval: u32,
         now: u64,
         latest: &watch::Sender<Option<Arc<str>>>,
     ) {
         let system = system.filter(|_| self.system.is_none());
         let providers = providers.filter(|_| self.providers.is_none());
-        if system.is_some() || providers.is_some() {
+        let changed = self.doctor != doctor;
+        self.doctor = doctor;
+        if system.is_some() || providers.is_some() || changed {
             self.publish(system, providers, interval, now, latest);
         }
     }

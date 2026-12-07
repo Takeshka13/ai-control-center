@@ -12,6 +12,17 @@ Architect is the main Codex agent. Architect owns decisions, edits and verificat
 
 Use the live tool's automatic route for external roles. The stage 9 MCP exposes `model: "auto"` and has no model-exclusion parameter. Submit independent tasks and record the model identified by each response. If exclusion becomes available, use it to prefer different models. Repeat only when a transient error has a plausible recovery path, for up to three attempts under Retry-After and quota limits. Stop on confirmed general unavailability. Detailed model names in the historical record describe those calls only.
 
+## Stage 10
+
+| Role | AUTO task | Requests | Observed result |
+|---|---|---:|---|
+| Engineer | Typed diagnostic engine and evidence bounds | 1 | HTTP 502 after 12 reported routes. |
+| Designer | Plain-language diagnostics and accessibility | 1 | HTTP 502 after 13 reported routes. |
+| Integrator | Passive MCP and provider checks | 1 | HTTP 502 after six reported routes. |
+| Inspector | Privacy and regression tests | 2 | MCP request timed out. The AUTO retry returned HTTP 502 after 13 reported routes. |
+
+MCP health responded with AUTO enabled and two ready inference providers. Actual inference across the available routes still failed. There were no model responses, selected-model confirmations or response token statistics to integrate. Only synthetic task descriptions were supplied.
+
 ## Stage 9
 
 | Role | AUTO task | Requests | Reported model and usage |

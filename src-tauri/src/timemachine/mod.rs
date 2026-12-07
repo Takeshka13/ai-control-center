@@ -1,6 +1,6 @@
 mod diff;
 mod files;
-mod platform;
+pub(crate) mod platform;
 mod restore;
 mod store;
 
