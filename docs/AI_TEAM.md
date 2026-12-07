@@ -34,6 +34,17 @@ The health diagnostic confirmed cooldowns and unavailable routes across provider
 
 All four calls returned model metadata. The Inspector response reported 500 reasoning tokens within its 500 output tokens, and Integrator reported 172 reasoning tokens within its 500 output tokens. Architect checked scope indexes, implemented byte-offset comparison and tested history redaction, job binding and desktop-only checkpoint links independently.
 
+## Stage 9.2
+
+| Role | AUTO model returned | Requests | Outcome | Reported input / output tokens |
+|---|---|---:|---|---:|
+| Engineer | Unreported | 2 | HTTP 502 after seven routed attempts and an alternate-provider retry | Unreported |
+| Designer | Qwen2.5-VL-72B-Instruct | 1 | Partial onboarding advice. Simple and advanced entry points were relevant. Its task-management suggestions were outside the request. | 49 / 604 |
+| Integrator | Qwen3Guard-Gen-8B | 1 | Classification without a usable integration result | 328 / 8 |
+| Inspector | Unreported | 2 | HTTP 502 after eight routed attempts and a retry that exhausted three routes | Unreported |
+
+The exposed AUTO interface has no model capability filter. Architect used separate sanitized requests, reviewed the available advice and implemented the remaining work locally.
+
 ## Stage 1 profile checks
 
 On 2026-12-05, the MCP catalogue returned 40 entries. Four synthetic specialist prompts used a 1,024-token output budget each. Measurements are elapsed tool-call times. Output counters include reasoning where the provider reports it.

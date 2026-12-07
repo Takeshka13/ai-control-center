@@ -4,7 +4,8 @@ import { CalendarClock } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import { emptyEntry, passport, passportCopy, passportError } from "@/modules/passport/model";
+import { emptyEntry, passport, passportCopy, passportError, type Spec } from "@/modules/passport/model";
+import { clearSchedulerDraft, pendingSchedulerDraft, smartCopy } from "@/modules/passport/smart-model";
 import { SchedulerContext } from "@/modules/passport/scheduler-context";
 import { compareLabel, versionLabel } from "@/modules/passport/versions";
 import { sectionHref } from "@/shell/navigation";
@@ -77,11 +78,18 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
   const [filter, setFilter] = useState<JobStatus | "">("");
   const [query, setQuery] = useState("");
   const [month, setMonth] = useState(() => localDateTime(Date.now()).slice(0, 7));
-  const [editor, setEditor] = useState<{ id?: number; input: Input; date: string; attach: boolean; attached: boolean }>();
+  const [editor, setEditor] = useState<{ id?: number; input: Input; date: string; attach: boolean; attached: boolean; suggested?: Spec } | undefined>(() => {
+    if (!new URLSearchParams(location.hash.split("?")[1]).has("passportDraft")) return undefined;
+    const prepared=pendingSchedulerDraft();
+    return prepared && { input:{...initial,name:prepared.goal.slice(0,40),project:prepared.project,prompt:prepared.goal},
+      date:"",attach:true,attached:false,suggested:prepared.spec };
+  });
   const [memoryNotice, setMemoryNotice] = useState<{ id: number; text: string; failed: boolean }>();
+  const [resultDraft,setResultDraft]=useState<{id:number;title:string;body:string}>();
   const requestId = useRef(0);
   const committing = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { clearSchedulerDraft(); }, []);
   useEffect(() => {
     const target = () => {
       const id = Number(new URLSearchParams(location.hash.split("?")[1]).get("job"));
@@ -242,7 +250,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
       <form className="scheduler-form" onSubmit={save}>
         <label>{c.name}<input ref={nameInput} value={editor.input.name} maxLength={100} required onChange={(e) => field("name", e.target.value)} /></label>
         <label>{c.project}<select required value={editor.input.project} onChange={(e) => {
-          setEditor({ ...editor, input: { ...editor.input, project: e.target.value, passport: undefined } });
+          setEditor({ ...editor, suggested:undefined, input: { ...editor.input, project: e.target.value, passport: undefined } });
         }}>
           <option value="">{c.selectProject}</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
@@ -265,6 +273,7 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
         <label className="scheduler-wide">{c.description}<textarea rows={2} maxLength={800} value={editor.input.description} onChange={(e) => field("description", e.target.value)} /></label>
         <label className="scheduler-wide">{c.prompt}<textarea rows={4} maxLength={5400} value={editor.input.prompt} onChange={(e) => field("prompt", e.target.value)} /></label>
         <SchedulerContext key={`${editor.id ?? "new"}:${editor.input.project}`} project={editor.input.project} locale={locale} attached={editor.attached} enabled={editor.attach}
+          suggested={editor.suggested}
           accepted={!!editor.input.passport} version={view?.jobs.find((job) => job.id === editor.id && job.project === editor.input.project)?.contextVersion?.id}
           changeEnabled={(attach) => setEditor((current) => current && ({ ...current, attach }))}
           approve={(approval) => field("passport", approval)} />
@@ -310,14 +319,22 @@ export function SchedulerPage({ locale }: { locale: Locale }) {
           {r.checkpoint && <p>{c.savedCheckpoint} {r.checkpoint}</p>}
           {r.error && <p>{r.error.startsWith("passport_") ? passportError(locale, r.error) : errorText(c, r.error)}</p>}
           {r.result && <><h3>{c.result}</h3><pre>{r.result}</pre>
-            <Button onClick={() => {
-              const job = view.jobs.find(({ id }) => id === r.job);
-              if (!job || !r.result || !window.confirm(pc.confirmRun)) return;
-              void passport(job.project, "saveEntry", { entry: {
-                ...emptyEntry, title: `Codex #${r.id}`, body: r.result, category: "history", state: "review", source: `Scheduler #${r.id}`,
-              } }).then(() => setMemoryNotice({ id: r.id, text: pc.saved, failed: false }),
-                (reason: unknown) => setMemoryNotice({ id: r.id, text: passportError(locale, reason), failed: true }));
-            }}>{pc.saveRun}</Button>
+            {resultDraft?.id===r.id ? <form className="scheduler-form" onSubmit={(event)=>{
+              event.preventDefault();
+              const job=view.jobs.find(({id})=>id===r.job);
+              if (!job || !resultDraft.body.trim() || !resultDraft.title.trim()) return;
+              void passport(job.project,"saveEntry",{entry:{...emptyEntry,title:resultDraft.title,body:resultDraft.body,
+                category:"history",state:"review",source:`Scheduler #${r.id}`}}).then(() => {
+                  setResultDraft(undefined); setMemoryNotice({id:r.id,text:pc.saved,failed:false});
+                },(reason:unknown)=>setMemoryNotice({id:r.id,text:passportError(locale,reason),failed:true}));
+            }}>
+              <label className="scheduler-wide">{pc.title}<input required maxLength={50} value={resultDraft.title} onChange={(event)=>setResultDraft({...resultDraft,title:event.target.value})} /></label>
+              <label className="scheduler-wide">{pc.body}<textarea required rows={6} value={resultDraft.body} maxLength={64000} onChange={(event)=>setResultDraft({...resultDraft,body:event.target.value})} /></label>
+              <div className="scheduler-actions scheduler-wide">
+                <Button type="submit">{smartCopy[locale].confirmNote}</Button>
+                <Button type="button" variant="ghost" onClick={()=>setResultDraft(undefined)}>{pc.cancel}</Button>
+              </div>
+            </form> : <Button onClick={() => setResultDraft({id:r.id,title:`Codex #${r.id}`,body:r.result??""})}>{smartCopy[locale].runReview}</Button>}
             {memoryNotice?.id === r.id && <p role={memoryNotice.failed ? "alert" : "status"}>{memoryNotice.text}</p>}
           </>}
           {r.comparison && <ComparisonSummary comparison={r.comparison} locale={locale} />}

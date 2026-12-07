@@ -16,11 +16,12 @@ export type Entry = {
 };
 export type Spec = {
   preset: typeof presets[number]; categories: Category[]; ids: number[]; detail: "brief" | "complete";
+  selectionOnly?: boolean;
   purpose: string; format: typeof formats[number]; maxBytes: number;
 };
 export type Preview = { content: string; hash: string; bytes: number; tokensApprox: number; blocked: boolean; skipped: number; fileName: string; large: [string, number][] };
 export type Approval = { spec: Spec; hash: string; confirm: boolean };
-export type View = { card: Card; archived: boolean; updated: number; total: number; review: number; presets: { name: string; spec: Spec }[] };
+export type View = { card: Card; archived: boolean; updated: number; total: number; review: number; documents: number; pending: number; presets: { name: string; spec: Spec }[] };
 export type Page = { records: Entry[]; more: boolean };
 export type DocumentReview = { source: string; body: string; hash: string; duplicates: number };
 export const emptyCard = Object.fromEntries(cardFields.map((key) => [key, ""])) as Card;

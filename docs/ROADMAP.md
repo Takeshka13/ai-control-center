@@ -27,4 +27,5 @@
    - 8.3 verifies both Codex access modes on disposable files and prepares an unsigned local v0.2.0 release candidate.
 9. Implemented project passports and portable context for v0.3.0 development.
    - 9.1 adds immutable context history and comparisons, hardened Scheduler attachments, TimeMachine checkpoint links and privacy-filtered mobile counts for the local candidate.
+   - 9.2 adds a simple Passport overview, guided setup, on-demand source refresh, local context suggestions and direct handoff to the Scheduler draft editor.
 10. Future work includes trusted HTTPS for AI Connect, the remaining modules and Linux and macOS portability testing.

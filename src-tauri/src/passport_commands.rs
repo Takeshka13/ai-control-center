@@ -3,6 +3,7 @@ use ai_control_center::{
     passport::{self, Action, Approval, Result},
     timemachine::Timeline,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -48,6 +49,72 @@ fn publish_counts(connect: &ai_control_center::connect::Connect, db: &rusqlite::
     if let Ok(summary) = passport::summary(db) {
         connect.publish_passport(summary);
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum SmartAction {
+    Scan,
+    Document {
+        path: String,
+    },
+    Apply {
+        card: Option<passport::Card>,
+        selection: Vec<passport::smart::Selection>,
+    },
+    Recommend {
+        goal: String,
+        kind: String,
+        target: String,
+    },
+    LastRun,
+    KeepMissing {
+        path: String,
+    },
+}
+
+#[tauri::command]
+pub async fn passport_smart(
+    state: State<'_, Passport>,
+    machine: State<'_, Machine>,
+    project: String,
+    action: SmartAction,
+) -> Result<Value> {
+    let path = state.database.clone().ok_or("passport_storage")?;
+    let timeline = machine.timeline.clone();
+    let connect = state.connect.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut db = passport::open(&path)?;
+        let guard = timeline.lock().map_err(|_| "passport_project")?;
+        let timeline = guard
+            .as_ref()
+            .filter(|store| store.passport_project(&project))
+            .ok_or("passport_project")?;
+        let read = |path: &str| timeline.passport_source(&project, path);
+        match action {
+            SmartAction::Scan => passport::smart::scan(
+                &mut db,
+                &project,
+                timeline.passport_sources(&project)?,
+                read,
+            ),
+            SmartAction::Document { path } => passport::smart::document(&db, &project, &path, read),
+            SmartAction::Apply { card, selection } => {
+                let result = passport::smart::apply(&mut db, &project, card, selection, read)?;
+                publish_counts(&connect, &db);
+                Ok(result)
+            }
+            SmartAction::Recommend { goal, kind, target } => {
+                passport::smart::recommend(&db, &project, &goal, &kind, &target)
+            }
+            SmartAction::LastRun => passport::smart::last_run(&db, &project),
+            SmartAction::KeepMissing { path } => {
+                passport::smart::keep_missing(&db, &project, &path, read)
+            }
+        }
+    })
+    .await
+    .map_err(|_| "internal")?
 }
 
 fn owner(app: &AppHandle) -> isize {

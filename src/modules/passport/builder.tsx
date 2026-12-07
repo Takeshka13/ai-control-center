@@ -23,10 +23,10 @@ export function ContextPreview({ preview, locale }: { preview: Preview; locale: 
   </div>;
 }
 
-export function Builder({ project, view, locale, refresh, entry }: { project: string; view: View; locale: Locale; refresh: () => void; entry?: number }) {
+export function Builder({ project, view, locale, refresh, entry, initial }: { project: string; view: View; locale: Locale; refresh: () => void; entry?: number; initial?: Spec }) {
   const c = passportCopy[locale];
-  const [spec, setSpec] = useState<Spec>(() => entry ? { ...defaultSpec, ids: [entry] } : defaultSpec);
-  const [presetKey, setPresetKey] = useState("standard");
+  const [spec, setSpec] = useState<Spec>(() => initial ?? (entry ? { ...defaultSpec, ids: [entry] } : defaultSpec));
+  const [presetKey, setPresetKey] = useState<string>(initial?.preset ?? "standard");
   const [presetName, setPresetName] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [delta, setDelta] = useState<Delta>();

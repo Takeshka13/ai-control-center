@@ -2,6 +2,14 @@
 
 AI Passport keeps portable project context in the local settings SQLite database. Register a project with AI TimeMachine, select it in AI Passport and create a passport. A passport holds the project's goal, stack, architecture, development status, version, commands and documentation references. Archiving disables context assembly. Deleting a passport removes the current passport, memory and presets while leaving the source project intact.
 
+The default overview links directly to the five-step setup, source refresh, session preparation, Scheduler draft editor and Handoff. Existing management tabs remain under **Advanced memory tools**. See the [quick start](AI_PASSPORT_QUICK_START.md).
+
+## Local document sources
+
+Setup offers supported root files such as README, AGENTS, CLAUDE, CHANGELOG, package.json and Cargo.toml, plus bounded Markdown and text discovery under docs. Project ignore rules, file bounds and Windows path checks apply. The UI shows the origin of suggested metadata. Importing uses explicitly selected files and rechecks the digest on acceptance. Imported memory defaults to private. Sharing is a separate choice available when viewing the source.
+
+Linked sources keep their relative path, digest, check time, import time and state. Refresh runs on request and shows changed, new or missing files. An update creates a separate entry if the linked note was manually edited. A missing file leaves memory available. The file contents are treated as data.
+
 ## Memory
 
 The ten categories are Project Context, Architecture, Decisions, Instructions, Preferences, Progress, Known Issues, Solutions, Task History and Handoff Notes. An entry has a title, body, tags, source, creation and update timestamps, relevance, pin state, sensitivity and a sharing flag. Search indexes title, body and tags. Filter by category or status and page through the results. Only current, shareable entries with explicit sharing enabled can appear in a package.
@@ -10,7 +18,7 @@ The ten categories are Project Context, Architecture, Decisions, Instructions, P
 
 Use the native file chooser to select a UTF-8 Markdown or text document inside the registered project. The review shows the source and exact import text. If content or source matches a local record, choose skip, update or keep both. Confirming repeats the file read and checks its digest. Imported text starts private, excluded from sharing and marked for review. The file stays unchanged. Use the Handoff form to record work, constraints, next steps, relevant files and TimeMachine checkpoint IDs as a memory entry. Allow sharing on the form to open the builder with that handoff selected.
 
-Select TimeMachine checkpoints from the current project's list. Links show the checkpoint name, creation time, description and latest associated Scheduler run when available. The project card and saved Handoff entries retain their links. Links to deleted checkpoints show an unavailable status. The destination opens TimeMachine for viewing or comparing the snapshot.
+Select TimeMachine checkpoints from the current project's list. Links show the checkpoint name, creation time, description and latest associated Scheduler run when available. The project card and saved Handoff entries retain their links. Links to deleted checkpoints show an unavailable status. The destination opens TimeMachine for viewing or comparing the snapshot. Handoff can prefill project information and add the latest completed Scheduler result or a selected memory entry on request. Source labels accompany the editable text.
 
 ## Share context
 

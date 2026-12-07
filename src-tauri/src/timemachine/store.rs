@@ -41,6 +41,15 @@ impl Timeline {
         id: &str,
         path: &Path,
     ) -> crate::passport::Result<(String, String)> {
+        self.read_passport_document(id, path, false)
+    }
+
+    fn read_passport_document(
+        &self,
+        id: &str,
+        path: &Path,
+        discover: bool,
+    ) -> crate::passport::Result<(String, String)> {
         use std::io::Read;
         let project = self.project(id).map_err(|_| "passport_project")?;
         let root = Self::root(&project).map_err(|_| "passport_project")?;
@@ -86,6 +95,14 @@ impl Timeline {
                     .as_deref(),
                 Some("md" | "markdown" | "txt" | "mdc")
             ) && lower.rsplit('/').next() != Some(".cursorrules")
+                && !(discover && matches!(lower.as_str(), "package.json" | "cargo.toml"))
+        {
+            return Err("passport_file");
+        }
+        if discover
+            && (!crate::passport::smart::allowed(&source)
+                || !files::allowed(&root, &project.exclusions, &source)
+                    .map_err(|_| "passport_file")?)
         {
             return Err("passport_file");
         }
@@ -98,6 +115,76 @@ impl Timeline {
         }
         let text = String::from_utf8(bytes).map_err(|_| "passport_file")?;
         Ok((source, text.trim_start_matches('\u{feff}').to_owned()))
+    }
+
+    pub fn passport_source(
+        &self,
+        id: &str,
+        relative: &str,
+    ) -> crate::passport::Result<(String, String)> {
+        if !crate::passport::smart::allowed(relative) {
+            return Err("passport_file");
+        }
+        let project = self.project(id).map_err(|_| "passport_project")?;
+        let root = Self::root(&project).map_err(|_| "passport_project")?;
+        if fs::symlink_metadata(root.path.join(relative))
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            return Err("passport_source_missing");
+        }
+        let (_, path) =
+            files::guarded_parent(&root, relative, false).map_err(|_| "passport_file")?;
+        self.read_passport_document(id, &path, true)
+    }
+
+    pub fn passport_sources(&self, id: &str) -> crate::passport::Result<Vec<String>> {
+        let project = self.project(id).map_err(|_| "passport_project")?;
+        let root = Self::root(&project).map_err(|_| "passport_project")?;
+        let mut names = crate::passport::smart::ROOT_FILES
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>();
+        if files::allowed_directory(&root, &project.exclusions, "docs").unwrap_or(false) {
+            let mut queue = VecDeque::from([("docs".to_owned(), 0)]);
+            while let Some((folder, depth)) = queue.pop_front() {
+                let path = root.path.join(&folder);
+                let Ok(_directory) = platform::Directory::open(&path) else {
+                    continue;
+                };
+                let Ok(entries) = fs::read_dir(path) else {
+                    continue;
+                };
+                for entry in entries.take(64).flatten() {
+                    if names.len() >= 32 {
+                        break;
+                    }
+                    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    if name.starts_with('.') {
+                        continue;
+                    }
+                    let relative = format!("{folder}/{name}");
+                    let Ok(kind) = entry.file_type() else {
+                        continue;
+                    };
+                    if kind.is_dir()
+                        && depth == 0
+                        && queue.len() < 8
+                        && crate::passport::smart::allowed(&format!("{relative}/index.md"))
+                        && files::allowed_directory(&root, &project.exclusions, &relative)
+                            .unwrap_or(false)
+                    {
+                        queue.push_back((relative, 1));
+                    } else if kind.is_file() && crate::passport::smart::allowed(&relative) {
+                        names.push(relative);
+                    }
+                }
+            }
+        }
+        names.retain(|name| files::allowed(&root, &project.exclusions, name).unwrap_or(false));
+        names.sort();
+        Ok(names)
     }
 
     pub fn passport_export(
@@ -802,6 +889,37 @@ fn git_head(root: &Path) -> Option<String> {
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn smart_passport_discovery_obeys_file_bounds_and_project_ignores() {
+        let (_temp, root, timeline, project) = fixture();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::write(root.join("README.md"), "# Fixture").unwrap();
+        fs::write(root.join("package.json"), r#"{"name":"fixture"}"#).unwrap();
+        fs::write(root.join(".gitignore"), "docs/ignored.md\n").unwrap();
+        fs::write(root.join("docs/ignored.md"), "ignored").unwrap();
+        fs::write(
+            root.join("docs/architecture.md"),
+            "bounded project documentation",
+        )
+        .unwrap();
+        fs::write(root.join("docs/large.md"), "a".repeat(64_001)).unwrap();
+        let names = timeline.passport_sources(&project).unwrap();
+        assert!(names.contains(&"docs/architecture.md".to_owned()));
+        assert!(!names.contains(&"docs/ignored.md".to_owned()));
+        assert!(timeline.passport_source(&project, "package.json").is_ok());
+        assert_eq!(
+            timeline.passport_source(&project, "docs/large.md"),
+            Err("passport_file")
+        );
+        assert_eq!(
+            timeline.passport_source(&project, "docs/ignored.md"),
+            Err("passport_file")
+        );
+        assert_eq!(
+            timeline.passport_source(&project, "docs/../README.md"),
+            Err("passport_file")
+        );
+    }
     #[test]
     fn passport_checkpoint_membership_rejects_cross_project_and_deleted_links() {
         let (_temp, root, mut timeline, project) = fixture();

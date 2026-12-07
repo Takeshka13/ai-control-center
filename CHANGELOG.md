@@ -8,6 +8,8 @@
 - Added immutable Passport version history, record-level comparisons and linked TimeMachine checkpoints.
 - Bound Scheduler context approval to the exact package and task parameters. Legacy attachments require fresh review.
 - Reduced the data loaded by Passport memory lists and added a count-only mobile summary.
+- Added guided Passport setup, source refresh with selective approval, and a simple daily overview.
+- Added local context recommendations, editable Handoff sources, and Passport-prefilled Scheduler drafts.
 
 ## 0.2.0-rc.1
 

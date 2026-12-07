@@ -1,5 +1,6 @@
 mod bundle;
 pub mod history;
+pub mod smart;
 #[cfg(test)]
 mod tests;
 
@@ -25,7 +26,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     sql(conn.busy_timeout(Duration::from_secs(2)))?;
     sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
     let installed: bool = sql(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='passport_version')",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='passport_sources')",
         [],
         |row| row.get(0),
     ))?;
@@ -190,12 +191,7 @@ pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<V
     let value = match action {
         Action::View => view(&tx, project)?,
         Action::Save { card } => {
-            let data = serde_json::to_string(&card).map_err(|_| "passport_invalid")?;
-            if card.name.trim().is_empty() || card.name.len() > 160 || data.len() > 24_000 {
-                return Err("passport_invalid");
-            }
-            sql(tx.execute("INSERT INTO passports(project,data) VALUES(?1,?2)
-                ON CONFLICT(project) DO UPDATE SET data=excluded.data,revision=revision+1,updated=unixepoch()", params![project,data]))?;
+            save_card(&tx, project, &card)?;
             view(&tx, project)?
         }
         Action::Archive { archived } => {
@@ -296,6 +292,16 @@ pub fn execute(conn: &mut Connection, project: &str, action: Action) -> Result<V
     };
     sql(tx.commit())?;
     Ok(value)
+}
+
+fn save_card(conn: &Connection, project: &str, card: &Card) -> Result<()> {
+    let data = serde_json::to_string(card).map_err(|_| "passport_invalid")?;
+    if card.name.trim().is_empty() || card.name.len() > 160 || data.len() > 24_000 {
+        return Err("passport_invalid");
+    }
+    sql(conn.execute("INSERT INTO passports(project,data) VALUES(?1,?2)
+        ON CONFLICT(project) DO UPDATE SET data=excluded.data,revision=revision+1,updated=unixepoch()",params![project,data]))?;
+    Ok(())
 }
 
 fn set_checkpoints(
@@ -408,8 +414,11 @@ fn view(conn: &Connection, project: &str) -> Result<Value> {
         Ok(json!({ "name":row.get::<_,String>(0)?, "spec":serde_json::from_str::<Value>(&spec).unwrap_or_default() }))
     }))?.collect::<rusqlite::Result<Vec<_>>>())?;
     let card: Card = serde_json::from_str(&card).map_err(|_| "passport_storage")?;
+    let (documents,pending): (i64,i64)=sql(conn.query_row("SELECT count(CASE WHEN imported IS NOT NULL THEN 1 END),
+        count(CASE WHEN status IN('new','changed','missing','unavailable') THEN 1 END) FROM passport_sources WHERE project=?1",
+        [project],|row|Ok((row.get(0)?,row.get(1)?))))?;
     Ok(
-        json!({ "card":card,"archived":archived,"updated":updated,"total":total,"review":review,"presets":presets }),
+        json!({ "card":card,"archived":archived,"updated":updated,"total":total,"review":review,"presets":presets,"documents":documents,"pending":pending }),
     )
 }
 

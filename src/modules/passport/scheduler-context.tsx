@@ -5,14 +5,15 @@ import { ContextPreview } from "./builder";
 import { defaultSpec, passport, passportCopy, passportError, presets, type Approval, type Preview, type Spec, type View } from "./model";
 import { ContextDelta, type Delta } from "./versions";
 
-export function SchedulerContext({ locale, project, attached, enabled, changeEnabled, approve, version, accepted }: {
+export function SchedulerContext({ locale, project, attached, enabled, changeEnabled, approve, version, accepted, suggested }: {
   locale: Locale; project: string; attached: boolean; enabled: boolean;
   changeEnabled: (enabled: boolean) => void; approve: (approval: Approval | undefined) => void;
   version?: number; accepted: boolean;
+  suggested?: Spec;
 }) {
   const c = passportCopy[locale];
   const [view, setView] = useState<View | null>();
-  const [preset, setPreset] = useState("standard");
+  const [preset, setPreset] = useState(suggested ? "suggested" : "standard");
   const [preview, setPreview] = useState<{ value: Preview; spec: Spec }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,7 +29,7 @@ export function SchedulerContext({ locale, project, attached, enabled, changeEna
   async function review() {
     clear(); setBusy(true); setError("");
     try {
-      const saved = view?.presets.find(({ name }) => `custom:${name}` === preset)?.spec;
+      const saved = preset==="suggested" ? suggested : view?.presets.find(({ name }) => `custom:${name}` === preset)?.spec;
       const spec: Spec = { ...(saved ?? { ...defaultSpec, preset: preset as Spec["preset"], detail: preset === "compact" ? "brief" : "complete" }), format: "codex" };
       const value = await passport<Preview>(project, "build", { spec });
       if (version && !value.blocked) setDelta(await passport<Delta>(project,"compare",{id:version,spec,hash:value.hash}));
@@ -44,6 +45,7 @@ export function SchedulerContext({ locale, project, attached, enabled, changeEna
       {(view === null || view?.archived) && <p role="status">{c.errors.passport_missing}</p>}
       {view && !view.archived && <div className="scheduler-actions">
         <label>{c.preset}<select value={preset} disabled={busy} onChange={(e) => { clear(); setPreset(e.target.value); }}>
+          {suggested && <option value="suggested">{locale==="ru" ? "Предложен AI Passport" : "Suggested by AI Passport"}</option>}
           {presets.map((key) => <option value={key} key={key}>{c.presets[key]}</option>)}
           {view.presets.map(({ name }) => <option key={name} value={`custom:${name}`}>{name}</option>)}
         </select></label>

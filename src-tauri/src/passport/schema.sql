@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS passport_checkpoints (
  checkpoint TEXT NOT NULL, entry INTEGER REFERENCES passport_memory(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS passport_checkpoint_scope ON passport_checkpoints(project,entry);
+CREATE TABLE IF NOT EXISTS passport_sources (
+ project TEXT NOT NULL REFERENCES passports(project) ON DELETE CASCADE,
+ path TEXT NOT NULL, entry INTEGER REFERENCES passport_memory(id) ON DELETE SET NULL,
+ digest TEXT, entry_digest TEXT, checked INTEGER NOT NULL, imported INTEGER,
+ status TEXT NOT NULL, PRIMARY KEY(project,path)
+);
 CREATE TRIGGER IF NOT EXISTS passport_unlink_deleted BEFORE DELETE ON passports BEGIN
  DELETE FROM scheduler_context WHERE version IN (SELECT id FROM passport_version WHERE project=old.project);
 END;

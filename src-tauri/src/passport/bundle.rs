@@ -25,6 +25,7 @@ pub struct Spec {
     pub preset: String,
     pub categories: Vec<String>,
     pub ids: Vec<i64>,
+    pub selection_only: bool,
     pub detail: String,
     pub purpose: String,
     pub format: String,
@@ -37,6 +38,7 @@ impl Default for Spec {
             preset: "standard".into(),
             categories: Vec::new(),
             ids: Vec::new(),
+            selection_only: false,
             detail: "complete".into(),
             purpose: String::new(),
             format: "markdown".into(),
@@ -69,7 +71,7 @@ impl Spec {
         if category == "instructions" {
             return true;
         }
-        if !self.ids.is_empty() || !self.categories.is_empty() {
+        if self.selection_only || !self.ids.is_empty() || !self.categories.is_empty() {
             return id.is_some_and(|id| self.ids.contains(&id))
                 || self.categories.iter().any(|item| item == category);
         }

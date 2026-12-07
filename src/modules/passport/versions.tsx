@@ -39,17 +39,33 @@ function Pair({ values, locale }: { values: [string, string]; locale: Locale }) 
 
 export function ContextDelta({ value, locale }: { value: Delta; locale: Locale }) {
   const c = words[locale];
+  const [page,setPage]=useState(0);
+  const [kind,setKind]=useState<Delta["changes"][number]["kind"] | "">("");
+  const groups=["added","changed","removed","sensitivity"] as const;
+  const visible=value.changes.filter((change)=>!kind||change.kind===kind);
   const sign = (value: number) => value > 0 ? "+" : value < 0 ? "−" : "";
   return <div className="scheduler-layout">
     <p>{c.size} {sign(value.bytes)}{formatBytes(Math.abs(value.bytes), locale)} · {c.tokens} {sign(value.tokens)}{Math.abs(value.tokens).toLocaleString(locale)}</p>
     {!value.header && !value.changes.length && <p>{c.same}</p>}
     {value.header && <details><summary>{c.fields}</summary><Pair values={value.header} locale={locale} /></details>}
-    <ul>{value.changes.map((change) => <li className="passport-change" key={change.id}>
+    {!!value.changes.length && <div className="scheduler-actions">
+      {groups.map((group)=>{
+        const count=value.changes.filter((item)=>item.kind===group).length;
+        return count ? <Button type="button" key={group} aria-pressed={kind===group} variant={kind===group?"default":"ghost"}
+          onClick={()=>{setKind(kind===group?"":group);setPage(0);}}>{c[group]} · {count}</Button> : null;
+      })}
+    </div>}
+    <ul>{visible.slice(page*8,(page+1)*8).map((change) => <li className="passport-change" key={change.id}>
       <details>
         <summary>{c[change.kind]}{change.category === "instructions" ? ` · ${c.instructions}` : ""}{change.title ? ` · ${change.title}` : ""}</summary>
         {change.kind === "sensitivity" ? <p>{c.hidden}</p> : <Pair values={[change.before, change.after]} locale={locale} />}
       </details>
     </li>)}</ul>
+    {visible.length>8 && <div className="scheduler-actions">
+      <Button type="button" disabled={!page} onClick={()=>setPage(page-1)}>{locale==="ru"?"Назад":"Previous"}</Button>
+      <span>{page+1} / {Math.ceil(visible.length/8)}</span>
+      <Button type="button" disabled={(page+1)*8>=visible.length} onClick={()=>setPage(page+1)}>{locale==="ru"?"Далее":"Next"}</Button>
+    </div>}
   </div>;
 }
 

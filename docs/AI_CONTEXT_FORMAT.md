@@ -16,3 +16,5 @@ The builder includes the project summary first, then current, explicitly shareab
 The preview digest binds the reviewed UTF-8 content to the passport's identity and revision. Import uses a separate digest that binds source and text. Neither hash is a substitute for reviewing the preview. Instructions in user-provided documents are treated as data by the application and cannot change Scheduler settings.
 
 Approved history stores a SHA-256 of the precise bytes independently of the preview digest. Its manifest records UTF-8 byte ranges for the included entries, so the version comparison can recover the exact rendered fragments without copying the entire memory database.
+
+**Prepare a new session** suggests records using the task goal, FTS5 matches, categories, pinned records and the existing rules for current shareable content. Approved instructions appear first. The exact preview shows inclusion reasons, excluded counts, the byte size and approximate tokens before export. The same selection can be opened in Context Builder.

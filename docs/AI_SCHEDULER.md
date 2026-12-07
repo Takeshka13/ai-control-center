@@ -42,4 +42,6 @@ Choose a registered project with an active passport, select a context preset, re
 
 Existing attachments from the initial Passport implementation require fresh review after migration because their legacy records have no immutable version manifest or job fingerprint. Jobs and execution history remain available for review. Selecting a historical version never reauthorizes a task.
 
+**Create Scheduler task** in Passport opens an unsaved task editor with the project, goal and suggested context. The editor rebuilds the preview and asks for its own consent to send the context. Saving a draft leaves execution and automation disabled. An accepted source update changes the passport revision and invalidates earlier approvals. Completed results can be edited before saving them as private memory.
+
 Run details show observed cumulative counters from the fresh managed Codex thread, where available. Each thread contains one managed turn. Repeated totals are coalesced, and cached input and reasoning output are displayed as reported subsets. These are usage observations, not quota or billing data. A run result can be saved manually as a private memory entry that needs review.

@@ -178,6 +178,19 @@ pub fn guarded_parent(
 }
 
 pub fn allowed(root: &platform::Directory, extra: &str, name: &str) -> Result<bool> {
+    allowed_path(root, extra, name, false)
+}
+
+pub fn allowed_directory(root: &platform::Directory, extra: &str, name: &str) -> Result<bool> {
+    allowed_path(root, extra, name, true)
+}
+
+fn allowed_path(
+    root: &platform::Directory,
+    extra: &str,
+    name: &str,
+    final_directory: bool,
+) -> Result<bool> {
     let name = relative(name)?;
     let mut current = root.path.clone();
     let mut stack = Vec::new();
@@ -196,7 +209,7 @@ pub fn allowed(root: &platform::Directory, extra: &str, name: &str) -> Result<bo
             Err(error) => return Err(error.into()),
         }
         current.push(component);
-        let directory = components.peek().is_some();
+        let directory = components.peek().is_some() || final_directory;
         let segment = component.as_os_str().to_str().ok_or("unsafe_path")?;
         if excluded(std::slice::from_ref(&custom), &current, segment, directory)
             || excluded(&stack, &current, segment, directory)

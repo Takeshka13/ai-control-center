@@ -341,6 +341,7 @@ fn main() {
             background::background,
             time_machine,
             passport_commands::passport,
+            passport_commands::passport_smart,
             passport_commands::passport_pick,
             passport_commands::passport_checkpoints,
             passport_commands::passport_import,
