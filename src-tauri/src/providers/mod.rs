@@ -396,6 +396,50 @@ impl ProviderSnapshot {
                 routing = routing.number("calls", calls.len() as u64);
                 routing = routing
                     .number(
+                        "requestErrors",
+                        calls
+                            .iter()
+                            .filter(|call| call.status == Status::Error)
+                            .count() as u64,
+                    )
+                    .number(
+                        "structuredReplies",
+                        calls
+                            .iter()
+                            .filter(|call| call.status == Status::Idle)
+                            .count() as u64,
+                    )
+                    .number(
+                        "unclassifiedReplies",
+                        calls
+                            .iter()
+                            .filter(|call| call.status == Status::Unknown)
+                            .count() as u64,
+                    );
+                if let Some(last) = calls.iter().max_by_key(|call| call.finished_at) {
+                    let mut latest = Check::new(
+                        "freellmapi-last",
+                        category,
+                        Rule::Routing,
+                        match last.status {
+                            Status::Error => Health::Warning,
+                            Status::Idle => Health::Healthy,
+                            _ => Health::Unknown,
+                        },
+                        "providers",
+                    );
+                    latest.subject = Some("FreeLLMAPI".into());
+                    latest.last_at = Some(last.finished_at);
+                    if let Some(code) = last.http_status {
+                        latest.values.insert("httpCode".into(), u64::from(code));
+                    }
+                    if let Some(model) = last.model.as_deref().and_then(doctor::public_model) {
+                        latest.model = Some(model.to_owned());
+                    }
+                    checks.push(latest);
+                }
+                routing = routing
+                    .number(
                         "autoCalls",
                         calls.iter().filter(|call| call.auto).count() as u64,
                     )

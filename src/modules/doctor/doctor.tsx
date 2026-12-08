@@ -10,6 +10,7 @@ import {
   date,
   evidence,
   ms,
+  possibleCause,
   renderReport,
   statusLabels,
   type Check,
@@ -18,7 +19,12 @@ import {
   type Report,
 } from "./rules";
 
-type Target = { address: string; port: number };
+type Target = {
+  address: string;
+  port: number;
+  path: string | null;
+  freeLlmApi: boolean;
+};
 type Run = { report: Report; targets: Target[]; historySaved: boolean };
 type Project = { id: string; name: string };
 const command = <T,>(op: string, fields: Record<string, unknown> = {}) =>
@@ -66,7 +72,10 @@ const labels = {
     consentProbe:
       "I approve one TCP connection to the selected loopback address. No process starts and no request data is sent.",
     probe: "Check local connection",
-    export: "Preview report",
+    protocol: "Check MCP protocol",
+    consentProtocol:
+      "Allow read-only HTTP discovery on this address. Doctor may request the tool list and close its own legacy session.",
+    export: "Review report for AI",
     report: "Diagnostic report",
     copy: "Copy report for AI",
     file: "Save report",
@@ -84,6 +93,11 @@ const labels = {
     last: "Last seen",
     runId: "Scheduler run",
     version: "Version",
+    model: "Observed model",
+    rule: "Diagnostic rule",
+    verify:
+      "After making the change, repeat this check and compare the result.",
+    cause: "Possible cause",
     severity: "Importance",
     high: "High",
     medium: "Medium",
@@ -131,7 +145,10 @@ const labels = {
     consentProbe:
       "Разрешаю одно TCP-соединение с выбранным адресом на этом ПК. Процессы не запускаются, данные запроса не отправляются.",
     probe: "Проверить локальное подключение",
-    export: "Предпросмотр отчёта",
+    protocol: "Проверить протокол MCP",
+    consentProtocol:
+      "Разрешаю обнаружение MCP по HTTP по этому адресу. Doctor может запросить список инструментов и закрыть созданную им сессию старого протокола.",
+    export: "Проверить отчёт для нейросети",
     report: "Диагностический отчёт",
     copy: "Скопировать отчёт для нейросети",
     file: "Сохранить отчёт",
@@ -150,6 +167,10 @@ const labels = {
     last: "Последнее появление",
     runId: "Запуск Scheduler",
     version: "Версия",
+    model: "Наблюдавшаяся модель",
+    rule: "Диагностическое правило",
+    verify: "После изменения повторите проверку и сравните результат.",
+    cause: "Возможная причина",
     severity: "Важность",
     high: "Высокая",
     medium: "Средняя",
@@ -189,6 +210,7 @@ const sources = {
     config: "Local configuration",
     log: "Selected log",
     tcp: "Local TCP connection",
+    mcpHttp: "Local Streamable HTTP",
     providers: "AI Task Manager",
     scheduler: "AI Scheduler",
     telemetry: "System telemetry",
@@ -201,6 +223,7 @@ const sources = {
     config: "Локальная конфигурация",
     log: "Выбранный журнал",
     tcp: "Локальное TCP-соединение",
+    mcpHttp: "Локальный Streamable HTTP",
     providers: "AI Task Manager",
     scheduler: "AI Scheduler",
     telemetry: "Системная телеметрия",
@@ -212,7 +235,13 @@ const sources = {
 };
 
 function overall(report: Report): Health {
-  const statuses = report.checks.map((check) => check.status);
+  const statuses = report.checks
+    .filter(
+      (check) =>
+        check.status !== "notChecked" ||
+        (check.rule !== "mcpToolList" && check.rule !== "mcpToolRun"),
+    )
+    .map((check) => check.status);
   return (
     (["error", "warning", "unknown", "notChecked", "healthy"] as const).find(
       (status) => statuses.includes(status),
@@ -461,6 +490,8 @@ export default function DoctorPage({ locale }: { locale: Locale }) {
                 <option value="codex">Codex</option>
                 <option value="claude">Claude Code</option>
                 <option value="app">AI Control Center</option>
+                <option value="cline">Cline</option>
+                <option value="ollama">Ollama</option>
                 <option value="other">MCP</option>
               </select>
             </label>
@@ -492,9 +523,10 @@ export default function DoctorPage({ locale }: { locale: Locale }) {
                     setConsent(false);
                   }}
                 >
-                  {targets.map(({ address, port }, index) => (
+                  {targets.map(({ address, port, path }, index) => (
                     <option key={index} value={index}>
                       {address.includes(":") ? `[${address}]` : address}:{port}
+                      {path}
                     </option>
                   ))}
                 </select>
@@ -505,7 +537,7 @@ export default function DoctorPage({ locale }: { locale: Locale }) {
                   checked={consent}
                   onChange={(event) => setConsent(event.target.checked)}
                 />
-                <span>{c.consentProbe}</span>
+                <span>{current.path ? c.consentProtocol : c.consentProbe}</span>
               </label>
               <Button
                 variant="ghost"
@@ -514,11 +546,12 @@ export default function DoctorPage({ locale }: { locale: Locale }) {
                   void run("probe", {
                     target: current.address,
                     port: current.port,
+                    path: current.path,
                     consent,
                   })
                 }
               >
-                {c.probe}
+                {current.path ? c.protocol : c.probe}
               </Button>
             </div>
           )}
@@ -775,6 +808,7 @@ export default function DoctorPage({ locale }: { locale: Locale }) {
 function Finding({ check, locale }: { check: Check; locale: Locale }) {
   const c = labels[locale];
   const [title, action] = advice(locale, check.rule);
+  const cause = possibleCause(locale, check.rule);
   const linked = links[check.rule];
   const rows = [
     [
@@ -784,6 +818,8 @@ function Finding({ check, locale }: { check: Check; locale: Locale }) {
     [c.duration, ms(locale, check.elapsedMs)],
     [c.severity, c[check.severity]],
     [c.version, check.version],
+    [c.model, check.model],
+    [c.rule, check.rule],
     [c.repeats, check.repeats > 1 ? check.repeats : undefined],
     [c.runId, check.run],
     [c.first, check.firstAt ? date(locale, check.firstAt) : undefined],
@@ -807,6 +843,14 @@ function Finding({ check, locale }: { check: Check; locale: Locale }) {
         </strong>
       </div>
       <p>{action}</p>
+      {cause && (
+        <p>
+          <strong>{c.cause}</strong> · {cause}
+        </p>
+      )}
+      {(check.status === "warning" || check.status === "error") && (
+        <p className="scheduler-meta">{c.verify}</p>
+      )}
       {linked && (
         <a className="underline" href={sectionHref(linked)}>
           {c.open}

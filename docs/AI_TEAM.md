@@ -23,6 +23,17 @@ Use the live tool's automatic route for external roles. The stage 9 MCP exposes 
 
 MCP health responded with AUTO enabled and two ready inference providers. Actual inference across the available routes still failed. There were no model responses, selected-model confirmations or response token statistics to integrate. Only synthetic task descriptions were supplied.
 
+## Stage 10.1
+
+| Role | AUTO task | Requests | Observed result |
+|---|---|---:|---|
+| Engineer | Version-aware loopback MCP discovery and tests | 1 | HTTP 502 after seven reported routes. |
+| Designer | Plain-language MCP and upstream status labels | 1 | HTTP 502 after 13 reported routes. |
+| Integrator | Bounded local UTF-8 log-tail parsing | 1 | HTTP 502 after nine reported routes. |
+| Inspector | Read-only protocol and tray-exit regression matrix | 1 | HTTP 502 after two reported routes. |
+
+The MCP healthcheck succeeded, while provider health reported eleven active OVH cooldowns and each AUTO request exhausted its reported routes. Architect continued independently. No selected-model confirmation or inference token statistics were returned.
+
 ## Stage 9
 
 | Role | AUTO task | Requests | Reported model and usage |

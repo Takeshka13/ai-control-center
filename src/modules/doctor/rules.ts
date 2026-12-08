@@ -115,6 +115,133 @@ export const rules = {
       "Проверьте, запущен ли сервис и отвечает ли он. Сверьте адрес и время сбоя.",
     ],
   ],
+  mcpConfiguration: [
+    [
+      "Local endpoint passed configuration checks",
+      "The endpoint is eligible for read-only discovery.",
+    ],
+    [
+      "Локальная конфигурация прошла проверку",
+      "Для этого адреса доступно чтение протокольных метаданных.",
+    ],
+  ],
+  mcpHttpTransport: [
+    [
+      "HTTP transport",
+      "An HTTP response confirms the connection. Review the protocol result separately.",
+    ],
+    [
+      "Транспорт HTTP",
+      "Ответ HTTP подтверждает соединение. Результат проверки протокола указан отдельно.",
+    ],
+  ],
+  freeLlmLocal: [
+    [
+      "FreeLLMAPI local protocol check",
+      "Check the configured local endpoint from the MCP section. A local reply only describes the connection to the MCP server.",
+    ],
+    [
+      "Локальная проверка FreeLLMAPI",
+      "Проверьте настроенный локальный адрес в разделе MCP. Локальный ответ подтверждает только подключение к серверу MCP.",
+    ],
+  ],
+  freeLlmGateway: [
+    [
+      "Local FreeLLMAPI reached, upstream HTTP 502 observed",
+      "Check AUTO route availability around the error time. Rerun local discovery to verify the MCP connection separately.",
+    ],
+    [
+      "Локальный FreeLLMAPI ответил, во внешнем запросе наблюдался HTTP 502",
+      "Проверьте доступность маршрутов AUTO на момент ошибки. Повторите локальную проверку MCP отдельно.",
+    ],
+  ],
+  mcpProtocol: [
+    [
+      "MCP protocol version",
+      "Compare the confirmed version with the MCP client used by the tool.",
+    ],
+    [
+      "Версия протокола MCP",
+      "Сверьте подтверждённую версию с клиентом MCP, который использует инструмент.",
+    ],
+  ],
+  mcpCapabilities: [
+    [
+      "Server capabilities",
+      "The server advertises these capabilities in its protocol response.",
+    ],
+    ["Возможности сервера", "Сведения получены из ответа сервера MCP."],
+  ],
+  mcpToolList: [
+    [
+      "Tool catalog",
+      "The count covers the first page. To verify a specific tool, use your client separately.",
+    ],
+    [
+      "Каталог инструментов",
+      "Число относится к первой странице. Отдельный инструмент можно проверить в вашем клиенте.",
+    ],
+  ],
+  mcpToolRun: [
+    [
+      "Tool execution was not tested",
+      "This check reads metadata and doesn't run tools or send inference requests.",
+    ],
+    [
+      "Выполнение инструментов не проверялось",
+      "Проверка читает метаданные и не запускает инструменты или запросы к моделям.",
+    ],
+  ],
+  mcpResponse: [
+    [
+      "MCP response could not be verified",
+      "Check the configured endpoint and its Streamable HTTP support. Inspect the server log for malformed or oversized responses.",
+    ],
+    [
+      "Не удалось подтвердить ответ MCP",
+      "Проверьте адрес и поддержку Streamable HTTP. Посмотрите журнал сервера на предмет повреждённых или слишком больших ответов.",
+    ],
+  ],
+  mcpVersion: [
+    [
+      "No supported MCP version confirmed",
+      "Check the server's published version and compare it with Doctor's supported revisions.",
+    ],
+    [
+      "Совместимая версия MCP не подтверждена",
+      "Посмотрите версию сервера в документации и сравните с поддерживаемыми версиями Doctor.",
+    ],
+  ],
+  mcpRedirect: [
+    [
+      "Server requested a redirect",
+      "Use the final, confirmed loopback endpoint directly.",
+    ],
+    [
+      "Сервер запросил перенаправление",
+      "Укажите конечный подтверждённый локальный адрес напрямую.",
+    ],
+  ],
+  mcpAuthorization: [
+    [
+      "Server requires credentials or denied the request",
+      "Check authorization in your MCP client. Doctor sends no saved credentials.",
+    ],
+    [
+      "Сервер требует авторизации или отклонил запрос",
+      "Проверьте доступ в вашем MCP-клиенте. Doctor не передаёт сохранённые учётные данные.",
+    ],
+  ],
+  mcpUpstream: [
+    [
+      "The endpoint returned an HTTP error",
+      "Use the status and local server logs to identify which layer returned the error.",
+    ],
+    [
+      "Конечная точка вернула ошибку HTTP",
+      "Используйте код и журнал локального сервера, чтобы выяснить, на каком уровне произошёл сбой.",
+    ],
+  ],
   handshake: [
     [
       "MCP initialization failed",
@@ -188,11 +315,11 @@ export const rules = {
   http502: [
     [
       "Gateway returned HTTP 502",
-      "Check the provider and AUTO route status. An upstream failure or temporary routing issue is possible. The status code alone does not identify the cause.",
+      "Check the provider and AUTO route status around the recorded error time.",
     ],
     [
       "Шлюз вернул HTTP 502",
-      "Проверьте состояние провайдера и маршрута AUTO. Возможен сбой внешнего сервиса или маршрутизации. По одному коду причина неизвестна.",
+      "Проверьте состояние провайдера и маршрута AUTO на момент ошибки.",
     ],
   ],
   http503: [
@@ -482,6 +609,7 @@ export type Check = {
   source: string;
   subject: string | null;
   version: string | null;
+  model?: string;
   values: Record<string, number>;
   firstAt: number | null;
   lastAt: number | null;
@@ -497,6 +625,25 @@ export type Report = {
 export type Format = "markdown" | "json";
 
 const valueLabels: Record<string, [string, string]> = {
+  configurationFound: ["Configuration detected", "Конфигурация обнаружена"],
+  configurationValid: [
+    "Configuration valid for the probe",
+    "Конфигурация подходит для проверки",
+  ],
+  capabilities: ["Recognized capabilities", "Распознанные возможности"],
+  toolCount: ["Tools on first page", "Инструменты на первой странице"],
+  more: ["Additional pages", "Есть другие страницы"],
+  httpCode: ["HTTP status", "Код HTTP"],
+  skippedRecords: [
+    "Invalid or incomplete records skipped",
+    "Пропущено повреждённых или неполных записей",
+  ],
+  requestErrors: ["Observed failures", "Наблюдавшиеся ошибки"],
+  structuredReplies: [
+    "Structured replies (utility unverified)",
+    "Структурированные ответы (полезность не проверялась)",
+  ],
+  unclassifiedReplies: ["Unclassified replies", "Неклассифицированные ответы"],
   ageMs: ["Sample age", "Возраст данных"],
   sources: ["Sources", "Источники"],
   workingBytes: ["Working set", "Рабочий набор"],
@@ -589,10 +736,22 @@ export function evidence(locale: Locale, check: Check) {
   });
 }
 
+export function possibleCause(locale: Locale, rule: Rule) {
+  if (rule !== "http502" && rule !== "freeLlmGateway") return undefined;
+  return locale === "ru"
+    ? "Возможен сбой внешнего сервиса или маршрутизации AUTO. По имеющимся данным причину установить нельзя."
+    : "An upstream service or AUTO routing may have failed. The evidence does not establish which one.";
+}
+
 export function renderReport(report: Report, locale: Locale, format: Format) {
   const rows = report.checks.map((check) => {
     const [observation, nextAction] = advice(locale, check.rule);
-    return { ...check, observation, nextAction };
+    return {
+      ...check,
+      observation,
+      nextAction,
+      possibleCause: possibleCause(locale, check.rule),
+    };
   });
   if (format === "json")
     return JSON.stringify(
@@ -611,6 +770,7 @@ export function renderReport(report: Report, locale: Locale, format: Format) {
         ([label, value]) => `- ${label} — ${value}`,
       ),
       ...(check.lastAt ? [`- ${date(locale, check.lastAt)}`] : []),
+      ...(check.possibleCause ? [check.possibleCause] : []),
       check.nextAction,
     ]),
   ].join("\n");

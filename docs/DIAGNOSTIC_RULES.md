@@ -7,6 +7,9 @@ Rule IDs are stable codes held in Rust. The desktop maps them to English and Rus
 | Missing executable, PATH lookup, working directory | A guarded local lookup failed. Check the installed executable, launch environment or configured directory. A missing optional tool is not an app error. |
 | Invalid configuration and transport | The selected syntax or a supported field failed validation, or the transport is outside Doctor's supported types. Check the documentation for the client version. |
 | TCP connection accepted, failed or timed out | Direct loopback observation, limited to a single socket attempt. Check server lifecycle before investigating MCP. |
+| Streamable HTTP protocol, version and catalog | An HTTP response establishes transport reachability. Matching JSON-RPC envelopes and the supported discovery or initialization lifecycle establish the protocol. Advertised capabilities and the first tool-list page have separate checks. |
+| Redirect, authorization or invalid HTTP response | Use the configured endpoint directly. Review authorization in the MCP client. Check protocol support and server-side errors when the response cannot be validated. |
+| Local FreeLLMAPI available and upstream HTTP 502 observed | There is separate evidence for the local MCP protocol and an upstream outcome. Compare timestamps and check the affected AUTO route. |
 | MCP initialization failure, timeout, transport closure | Recognized error text or a recorded failed MCP outcome. Confirm the client/server transport and versions. |
 | HTTP 400, 401, 403 | Request rejected, authentication unavailable, or access denied. Verify parameters, credentials through the client, or permission to use the model. |
 | HTTP 429 | Observed request limiting. Check provider or route cooldown and Retry-After. The account-wide quota is independent. |

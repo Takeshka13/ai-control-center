@@ -22,7 +22,7 @@ Use the exact displayed HTTP address. If it cannot be reached, verify that the p
 
 ## Data and live updates
 
-The optional AI Doctor summary appears after a full desktop diagnostic in the current app session. It contains overall status, warning count, error count, last-check time and attention flag. Permission to view telemetry grants no access to reports, configuration, logs or diagnostic actions.
+The optional AI Doctor summary appears after a full desktop diagnostic in the current app session. It contains overall status, warning count, error count, last-check time and attention flag. Local MCP targets, protocol data, credentials, model metadata, raw logs, reports and diagnostic controls stay off the mobile feed.
 
 `GET /api/events` sends the latest schema-1 snapshot immediately and streams subsequent SSE updates. The frame includes a server-run ID, monotonic revision, server timestamp, interval and the existing schema-1 system and provider projections. A single Tokio watch channel holds the latest frame. A ring contains up to 32 observed events for the current run. Heartbeats run every five seconds. The mobile client detects a missing heartbeat, marks cached values as stale and retries with delays from one to twelve seconds. Staleness uses the measurement timestamp, independently of connection state.
 

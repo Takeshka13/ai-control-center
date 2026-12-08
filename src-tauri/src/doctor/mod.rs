@@ -1,5 +1,6 @@
 pub mod config;
 pub mod history;
+pub mod mcp;
 pub mod performance;
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,17 @@ pub enum Rule {
     SocketAvailable,
     SocketError,
     McpTimeout,
+    McpConfiguration,
+    McpHttpTransport,
+    McpProtocol,
+    McpCapabilities,
+    McpToolList,
+    McpToolRun,
+    McpResponse,
+    McpVersion,
+    McpRedirect,
+    McpAuthorization,
+    McpUpstream,
     Handshake,
     Closed,
     Http400,
@@ -52,6 +64,8 @@ pub enum Rule {
     Http503,
     Http504,
     Routing,
+    FreeLlmLocal,
+    FreeLlmGateway,
     ModelMismatch,
     QuotaExhausted,
     QuotaUnknown,
@@ -88,6 +102,8 @@ pub struct Check {
     pub source: String,
     pub subject: Option<String>,
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub values: BTreeMap<String, u64>,
     pub first_at: Option<u64>,
     pub last_at: Option<u64>,
@@ -118,6 +134,7 @@ impl Check {
             source: source.into(),
             subject: None,
             version: None,
+            model: None,
             values: BTreeMap::new(),
             first_at: None,
             last_at: None,
@@ -275,6 +292,15 @@ pub fn log_tail(
     subject: &str,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> std::io::Result<Vec<Check>> {
+    log_tail_format(file, subject, false, cancelled)
+}
+
+pub fn log_tail_format(
+    file: &mut std::fs::File,
+    subject: &str,
+    codex_jsonl: bool,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> std::io::Result<Vec<Check>> {
     use std::{
         io::{Read, Seek, SeekFrom},
         sync::atomic::Ordering,
@@ -284,19 +310,48 @@ pub fn log_tail(
     file.seek(SeekFrom::Start(size.saturating_sub(LOG_LIMIT)))?;
     let mut bytes = Vec::new();
     file.take(LOG_LIMIT).read_to_end(&mut bytes)?;
-    let text = String::from_utf8_lossy(&bytes);
+    let mut skipped = 0;
     let mut found: Vec<Check> = Vec::new();
-    for line in text.lines().skip(usize::from(size > LOG_LIMIT)) {
+    for raw in bytes
+        .split_inclusive(|byte| *byte == b'\n')
+        .skip(usize::from(size > LOG_LIMIT))
+    {
         if cancelled.load(Ordering::Relaxed) {
             break;
         }
-        let Some(rule) = classify_log(line) else {
+        if !raw.ends_with(b"\n") {
+            skipped += 1;
+            continue;
+        }
+        let line = match std::str::from_utf8(raw) {
+            Ok(line) => line.trim_end_matches(['\r', '\n']),
+            Err(_) => {
+                skipped += 1;
+                continue;
+            }
+        };
+        let (rule, at) = if codex_jsonl {
+            let record: serde_json::Value = match serde_json::from_str(line) {
+                Ok(record) => record,
+                Err(_) => {
+                    skipped += 1;
+                    continue;
+                }
+            };
+            let payload = &record["payload"];
+            let rule = if record["type"] == "event_msg" && payload["type"] == "error" {
+                payload["message"].as_str().and_then(classify_log)
+            } else {
+                None
+            };
+            (rule, record["timestamp"].as_str().and_then(log_time))
+        } else {
+            let timestamp = line.split_whitespace().next().and_then(log_time);
+            (classify_log(line), timestamp)
+        };
+        let Some(rule) = rule else {
             continue;
         };
-        let at = line
-            .get(..line.find(char::is_whitespace).unwrap_or(line.len()))
-            .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
-            .and_then(|date| u64::try_from(date.timestamp_millis()).ok());
         if let Some(item) = found.iter_mut().find(|item| item.rule == rule) {
             item.repeats += 1;
             if let Some(at) = at {
@@ -330,9 +385,19 @@ pub fn log_tail(
             Status::NotChecked,
             "log",
         )
-        .number("bytes", bytes.len() as u64),
+        .number("bytes", bytes.len() as u64)
+        .number("skippedRecords", skipped),
     );
     Ok(found)
+}
+
+fn log_time(stamp: &str) -> Option<u64> {
+    u64::try_from(
+        chrono::DateTime::parse_from_rfc3339(stamp)
+            .ok()?
+            .timestamp_millis(),
+    )
+    .ok()
 }
 
 pub fn version(value: &str) -> Option<String> {
@@ -347,6 +412,20 @@ pub fn version(value: &str) -> Option<String> {
 
 pub fn report_contains_secret(text: &str) -> bool {
     crate::passport::has_secret(text)
+}
+
+pub fn public_model(value: &str) -> Option<&'static str> {
+    [
+        "gpt-oss-20b",
+        "gpt-oss-120b",
+        "qwen3.8-27b",
+        "qwen3.5-397b",
+        "omni-moderation-latest",
+        "text-embedding-3-small",
+        "text-embedding-3-large",
+    ]
+    .into_iter()
+    .find(|known| value.eq_ignore_ascii_case(known))
 }
 
 #[cfg(test)]
@@ -387,6 +466,31 @@ mod tests {
             60_000
         );
         assert_eq!(results[1].values["bytes"], LOG_LIMIT);
+        assert!(!serde_json::to_string(&results).unwrap().contains("PRIVATE"));
+    }
+
+    #[test]
+    fn codex_log_ignores_messages_and_skips_partial_or_invalid_records() {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(b"{broken}\nHTTP 429\xff\n").unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::json!({"type":"response_item","payload":{"message":"MCP handshake failed"}})
+        )
+        .unwrap();
+        writeln!(file, "{}", serde_json::json!({"type":"event_msg","timestamp":"2026-12-01T10:00:00Z","payload":{"type":"error","message":"HTTP 502 cookie=PRIVATE_FIXTURE"}})).unwrap();
+        write!(
+            file,
+            "{}",
+            serde_json::json!({"type":"event_msg","payload":{"type":"error","message":"HTTP 401"}})
+        )
+        .unwrap();
+        let results = log_tail_format(&mut file, "Codex", true, &AtomicBool::new(false)).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].rule, Rule::Http502);
+        assert!(results[0].last_at.is_some());
+        assert_eq!(results[1].values["skippedRecords"], 3);
         assert!(!serde_json::to_string(&results).unwrap().contains("PRIVATE"));
     }
 

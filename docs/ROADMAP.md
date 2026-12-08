@@ -28,5 +28,5 @@
 9. Implemented project passports and portable context for v0.3.0 development.
    - 9.1 adds immutable context history and comparisons, hardened Scheduler attachments, TimeMachine checkpoint links and privacy-filtered mobile counts for the local candidate.
    - 9.2 adds a simple Passport overview, guided setup, on-demand source refresh, local context suggestions and direct handoff to the Scheduler draft editor.
-10. Added AI Doctor for v0.4.0 development. Future coverage includes verified MCP initialization and broader supported platform diagnostics.
+10. Added AI Doctor for v0.4.0. Stage 10.1 adds consented Streamable HTTP discovery, with stateless 2026-07-28 and compatible 2025 initialization, and improves the log and FreeLLMAPI diagnosis flows. Additional transports and platforms remain future coverage.
 11. Future work includes trusted HTTPS for AI Connect, the remaining modules and Linux and macOS portability testing.

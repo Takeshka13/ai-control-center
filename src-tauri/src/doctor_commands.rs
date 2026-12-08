@@ -36,6 +36,7 @@ pub struct Doctor {
     directory: Option<PathBuf>,
     active: Arc<Mutex<Option<Cancel>>>,
     targets: Arc<Mutex<Vec<Target>>>,
+    free_mcp: Arc<Mutex<Option<Check>>>,
 }
 
 #[derive(Clone)]
@@ -56,6 +57,7 @@ impl Doctor {
             directory,
             active: Arc::default(),
             targets: Arc::default(),
+            free_mcp: Arc::default(),
         }
     }
 
@@ -112,9 +114,37 @@ impl Job {
         app: &AppHandle,
         start: Instant,
         scope: Category,
-        checks: Vec<Check>,
+        mut checks: Vec<Check>,
     ) -> Result<Run> {
         self.check()?;
+        if matches!(scope, Category::All | Category::Providers) {
+            let local = lock(&self.0.free_mcp)?.clone().unwrap_or_else(|| {
+                Check::new(
+                    "freellmapi-local",
+                    Category::Providers,
+                    Rule::FreeLlmLocal,
+                    Status::NotChecked,
+                    "mcpHttp",
+                )
+            });
+            if local.status == Status::Healthy
+                && checks.iter().any(|check| {
+                    check.rule == Rule::Http502 && check.subject.as_deref() == Some("FreeLLMAPI")
+                })
+            {
+                checks.insert(
+                    0,
+                    Check::new(
+                        "freellmapi-gateway",
+                        Category::Providers,
+                        Rule::FreeLlmGateway,
+                        Status::Warning,
+                        "providers",
+                    ),
+                );
+            }
+            checks.push(local);
+        }
         let report = Report {
             at: now_ms(),
             duration_ms: doctor::elapsed(start),
@@ -162,6 +192,7 @@ pub enum ActionInput {
         target: String,
         port: u16,
         consent: bool,
+        path: Option<String>,
     },
     Clear {
         consent: bool,
@@ -188,6 +219,8 @@ pub enum ExportFormat {
 pub enum LogTool {
     Codex,
     Claude,
+    Cline,
+    Ollama,
     FreeLlmApi,
     App,
     Other,
@@ -198,6 +231,8 @@ impl LogTool {
         match self {
             Self::Codex => "Codex",
             Self::Claude => "Claude Code",
+            Self::Cline => "Cline",
+            Self::Ollama => "Ollama",
             Self::FreeLlmApi => "FreeLLMAPI",
             Self::App => "AI Control Center",
             Self::Other => "MCP",
@@ -216,6 +251,7 @@ pub async fn ai_doctor(app: AppHandle, input: ActionInput) -> Result<serde_json:
         target,
         port,
         consent,
+        path,
     } = input
     {
         if !consent {
@@ -223,17 +259,45 @@ pub async fn ai_doctor(app: AppHandle, input: ActionInput) -> Result<serde_json:
         }
         let state = app.state::<Doctor>();
         let job = state.begin()?;
-        let target = Target {
-            address: target.parse().map_err(|_| "scope")?,
-            port,
-        };
-        if !lock(&state.targets)?.contains(&target) {
-            return Err("scope");
-        }
+        let address: std::net::IpAddr = target.parse().map_err(|_| "scope")?;
+        let target = lock(&state.targets)?
+            .iter()
+            .copied()
+            .find(|candidate| {
+                candidate.address == address
+                    && candidate.port == port
+                    && (path.is_none() || candidate.path == path.as_deref())
+            })
+            .ok_or("scope")?;
         let start = Instant::now();
-        let result = config::probe(target, &job.1.signal).await?;
+        let result = if path.is_some() {
+            doctor::mcp::diagnose(target, &job.1.signal).await?
+        } else {
+            vec![config::probe(target, &job.1.signal).await?]
+        };
+        if target.free_llm_api && path.is_some() {
+            let status = result
+                .iter()
+                .find(|row| row.rule == Rule::McpProtocol)
+                .map_or(Status::Unknown, |row| {
+                    if row.status == Status::Healthy {
+                        Status::Healthy
+                    } else {
+                        Status::Unknown
+                    }
+                });
+            let mut check = Check::new(
+                "freellmapi-local",
+                Category::Providers,
+                Rule::FreeLlmLocal,
+                status,
+                "mcpHttp",
+            );
+            check.last_at = Some(now_ms());
+            *lock(&state.free_mcp)? = Some(check);
+        }
         return tauri::async_runtime::spawn_blocking(move || {
-            json(job.finish(&app, start, Category::Mcp, vec![result])?)
+            json(job.finish(&app, start, Category::Mcp, result)?)
         })
         .await
         .map_err(|_| "internal")?;
@@ -275,20 +339,24 @@ fn handle(app: &AppHandle, input: ActionInput) -> Result<serde_json::Value> {
                 return json(());
             };
             job.check()?;
-            if !path
+            let extension = path
                 .extension()
                 .and_then(|name| name.to_str())
-                .is_some_and(|ext| {
+                .unwrap_or_default();
+            let codex_jsonl =
+                matches!(tool, LogTool::Codex) && extension.eq_ignore_ascii_case("jsonl");
+            if !codex_jsonl
+                && !{
                     ["log", "txt"]
                         .iter()
-                        .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-                })
+                        .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+                }
             {
                 return Err("logFormat");
             }
             let mut file = config::guarded(&path).map_err(|_| "input")?;
-            let checks =
-                doctor::log_tail(&mut file, tool.name(), &job.1.flag).map_err(|_| "input")?;
+            let checks = doctor::log_tail_format(&mut file, tool.name(), codex_jsonl, &job.1.flag)
+                .map_err(|_| "input")?;
             json(job.finish(app, start, Category::Providers, checks)?)
         }
         ActionInput::Clear { consent } => {
@@ -297,6 +365,7 @@ fn handle(app: &AppHandle, input: ActionInput) -> Result<serde_json::Value> {
             }
             let _job = state.begin()?;
             state.history()?.clear().map_err(|_| "history")?;
+            *lock(&state.free_mcp)? = None;
             app.state::<Connect>().publish_doctor(None);
             json(())
         }

@@ -25,6 +25,8 @@ pub enum Format {
 pub struct Target {
     pub address: IpAddr,
     pub port: u16,
+    pub path: Option<&'static str>,
+    pub free_llm_api: bool,
 }
 
 impl Format {
@@ -257,7 +259,12 @@ fn target(url: &tauri::Url) -> Option<Target> {
     };
     let port = url.port_or_known_default()?;
     (address.is_loopback() && port > 0 && url.username().is_empty() && url.password().is_none())
-        .then_some(Target { address, port })
+        .then_some(Target {
+            address,
+            port,
+            path: None,
+            free_llm_api: false,
+        })
 }
 
 fn entries(format: Format, data: &Value) -> (Vec<Check>, Vec<Target>) {
@@ -283,6 +290,9 @@ fn entries(format: Format, data: &Value) -> (Vec<Check>, Vec<Target>) {
         .take(32)
         .enumerate()
     {
+        let free_llm_api = ["freellmapi", "freellmapi-bridge"]
+            .iter()
+            .any(|known| name.eq_ignore_ascii_case(known));
         let configured = entry.get("type").and_then(Value::as_str);
         let url = entry.get("url").and_then(Value::as_str);
         let command = entry.get("command").and_then(Value::as_str);
@@ -337,7 +347,25 @@ fn entries(format: Format, data: &Value) -> (Vec<Check>, Vec<Target>) {
                     && url.password().is_none()
             }) {
                 Some(url) => {
-                    if let Some(target) = target(&url) {
+                    if let Some(mut target) = target(&url) {
+                        target.free_llm_api = free_llm_api;
+                        if url.scheme() == "http"
+                            && url.query().is_none()
+                            && url.fragment().is_none()
+                            && configured != Some("sse")
+                            && [
+                                "headers",
+                                "http_headers",
+                                "env_http_headers",
+                                "bearer_token_env_var",
+                            ]
+                            .iter()
+                            .all(|key| entry.get(key).is_none())
+                        {
+                            target.path = ["/", "/mcp", "/api/mcp", "/rpc"]
+                                .into_iter()
+                                .find(|path| *path == url.path());
+                        }
                         if !targets.contains(&target) {
                             targets.push(target);
                         }
@@ -382,16 +410,11 @@ fn entries(format: Format, data: &Value) -> (Vec<Check>, Vec<Target>) {
             "config",
         )
         .number("env", env as u64);
-        check.subject = Some(
-            if ["freellmapi", "freellmapi-bridge"]
-                .iter()
-                .any(|known| name.eq_ignore_ascii_case(known))
-            {
-                format!("FreeLLMAPI · {} #{}", format.label(), index + 1)
-            } else {
-                format!("{} #{}", format.label(), index + 1)
-            },
-        );
+        check.subject = Some(if free_llm_api {
+            format!("FreeLLMAPI · {} #{}", format.label(), index + 1)
+        } else {
+            format!("{} #{}", format.label(), index + 1)
+        });
         checks.push(check);
     }
     if checks.is_empty() {
@@ -531,6 +554,8 @@ mod tests {
             Target {
                 address: Ipv4Addr::LOCALHOST.into(),
                 port,
+                path: None,
+                free_llm_api: false,
             },
             &sender,
         )
@@ -543,7 +568,9 @@ mod tests {
             probe(
                 Target {
                     address: Ipv4Addr::UNSPECIFIED.into(),
-                    port
+                    port,
+                    path: None,
+                    free_llm_api: false,
                 },
                 &sender
             )
@@ -558,6 +585,8 @@ mod tests {
         let target = Target {
             address: Ipv4Addr::LOCALHOST.into(),
             port: 80,
+            path: None,
+            free_llm_api: false,
         };
         let pending = future::pending::<std::io::Result<()>>;
         let result = bounded_probe(target, &sender, Duration::from_millis(5), pending())
