@@ -42,13 +42,40 @@ AI Control Center itself requires no account or mandatory cloud service. Monitor
 | AI Scheduler | Managed Codex execution, queue, calendar and night automation | v0.2.0 RC |
 | Background automation | System tray, startup, notifications and morning reports | v0.2.0 RC |
 | AI Passport | Guided project memory, context selection and handoff | v0.3.0 RC |
-| AI Doctor | AI tool diagnostics and troubleshooting | Planned |
+| AI Doctor | Local diagnostics, MCP checks and reviewed reports | v0.4.0 RC |
 | AI Guild | Visual AI agent workspace | Planned |
 | AI Game Mode | System resource management | Planned |
 | AI Capture | Screen context for AI assistants | Planned |
 | AI Extensions | Community-powered extension system | Planned |
 
 ## Screenshots
+
+### New in v0.4.0 — AI Doctor
+
+[![AI tool diagnostics](docs/media/02-ai-tools.png)](docs/media/02-ai-tools.png)
+
+| MCP protocol discovery | Provider errors |
+|:---:|:---:|
+| [![MCP protocol discovery](docs/media/03-mcp-diagnostics.png)](docs/media/03-mcp-diagnostics.png) | [![Provider errors](docs/media/04-freellmapi-diagnostics.png)](docs/media/04-freellmapi-diagnostics.png) |
+
+| Log findings | Resource snapshot |
+|:---:|:---:|
+| [![Log findings](docs/media/05-log-analysis.png)](docs/media/05-log-analysis.png) | [![Resource snapshot](docs/media/06-performance.png)](docs/media/06-performance.png) |
+
+| Reviewed JSON report | Russian interface |
+|:---:|:---:|
+| [![Reviewed JSON report](docs/media/07-diagnostic-report.png)](docs/media/07-diagnostic-report.png) | [![Russian interface](docs/media/08-doctor-ru.png)](docs/media/08-doctor-ru.png) |
+
+<details>
+<summary>Initial overview and mobile summary</summary>
+
+[![Initial overview](docs/media/01-doctor-overview.png)](docs/media/01-doctor-overview.png)
+
+<img src="docs/media/09-mobile-doctor.png" width="260" alt="Mobile summary">
+
+</details>
+
+*Actual Windows RC1 screenshots from acceptance testing, including synthetic diagnostic events. A successful local MCP check does not establish upstream model availability.*
 
 ### New in v0.3.0 — Smart AI Passport
 
@@ -218,6 +245,20 @@ Imports start private. Only approved shareable current records enter exported me
 
 [Quick start (Russian)](docs/AI_PASSPORT_QUICK_START.md) · [AI Passport](docs/AI_PASSPORT.md) · [Context formats](docs/AI_CONTEXT_FORMAT.md)
 
+## AI Doctor — new in v0.4.0
+
+Find out what is failing and what to try next without spending inference tokens on basic diagnostics.
+
+- On-demand local checks for AI tools, providers and AI Control Center modules, with observed findings, possible causes and suggested actions.
+- Passive MCP configuration inspection; separately approved loopback HTTP reachability and Streamable HTTP protocol discovery. Four protocol revisions tested with local fixtures; catalog discovery covers the first page, not tool execution.
+- Bounded analysis of selected logs, filters, grouped findings and local diagnostic history.
+- Resource snapshots including WebView2, reviewed Markdown and JSON export, and private diagnostic entries in AI Passport.
+- Anonymous read-only summary on paired phones after a full check.
+
+Active protocol discovery is restricted to supported local HTTP endpoints. No automatic stdio launch, tool calls, or configuration repairs. Provider connectivity and model response usefulness are separate questions. Reports are local and require review before export.
+
+[Quick start](docs/AI_DOCTOR_QUICK_START.md) · [AI Doctor](docs/AI_DOCTOR.md) · [Diagnostic rules](docs/DIAGNOSTIC_RULES.md)
+
 ## Make it yours
 
 Choose from 14 appearance options:
@@ -243,6 +284,8 @@ Includes English and Russian localization, collapsible navigation and persistent
 
 Designed to stay lightweight while monitoring your AI workflow.
 
+The v0.4.0 RC1 tray observation collected 60 min 12 s excluding four gaps, before final Doctor wording edits. Average host CPU was 0.296%; average private resident RAM was 156.10 MB (204.87 MB peak), including WebView2. The 150 MB memory target was exceeded. Uninterrupted testing of the final candidate remains pending.
+
 The v0.3.0 RC2 short tray sample (15–19 s per scenario) averaged 0.34% host CPU and 147.59 MB private resident memory (150.21 MB peak), including WebView2. Long-duration memory stability on RC2 remains unconfirmed.
 
 A 15 min 35 s tray test of the preceding v0.2.0 development build averaged 0.196% host CPU and 130 MB private resident memory (159.34 MB peak), including WebView2. This was not a long-duration test of the final candidate. The historical v0.1.0 measurements are below.
@@ -267,9 +310,9 @@ Actual performance depends on your hardware and workload. Long-duration memory t
 
 Download the available Windows preview from the [Releases page](https://github.com/Takeshka13/ai-control-center/releases).
 
-[v0.3.0 RC2 notes and SHA-256 checksums](docs/RELEASE_v0.3.0.md) · [v0.2.0 release candidate notes](docs/RELEASE_v0.2.0.md) · [v0.1.0 release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
+[v0.4.0 RC1 notes and SHA-256 checksums](docs/RELEASE_v0.4.0.md) · [v0.3.0 RC2 notes and SHA-256 checksums](docs/RELEASE_v0.3.0.md) · [v0.2.0 release candidate notes](docs/RELEASE_v0.2.0.md) · [v0.1.0 release notes and SHA-256 checksums](docs/RELEASE_v0.1.0.md).
 
-The main branch contains the v0.3.0 RC2 candidate. Check Releases for published installers; source availability does not imply a binary release has been published.
+The main branch contains the v0.4.0 RC1 candidate. Check Releases for published installers; source availability does not imply a binary release has been published.
 
 | Package | Description |
 |---|---|
@@ -309,7 +352,7 @@ Release executables are currently unsigned. Full installation and removal testin
 - [x] AI Scheduler (v0.2.0 candidate)
 - [x] Background automation and notifications (v0.2.0 candidate)
 - [x] AI Passport (v0.3.0 RC2)
-- [ ] AI Doctor
+- [x] AI Doctor (v0.4.0 RC1)
 - [ ] AI Guild
 - [ ] AI Game Mode
 - [ ] AI Capture
@@ -369,7 +412,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run tauri info
 ```
 
-The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate passed 97 local automated tests. The v0.3.0 RC2 candidate passed 121 local automated tests; Windows CI passed for its develop push, pull request and tag.
+The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate passed 97 local automated tests. The v0.3.0 RC2 candidate passed 121 local automated tests; Windows CI passed for its develop push, pull request and tag. The v0.4.0 RC1 candidate passed 138 local automated tests according to the development report; Windows CI passed for its develop push, pull request and tag.
 
 ## Documentation
 
@@ -386,6 +429,9 @@ The v0.1.0 release candidate passed 63 automated tests; the v0.2.0 candidate pas
 | AI Passport | [AI_PASSPORT.md](docs/AI_PASSPORT.md) |
 | Passport quick start | [AI_PASSPORT_QUICK_START.md](docs/AI_PASSPORT_QUICK_START.md) |
 | Context formats | [AI_CONTEXT_FORMAT.md](docs/AI_CONTEXT_FORMAT.md) |
+| AI Doctor | [AI_DOCTOR.md](docs/AI_DOCTOR.md) |
+| Doctor quick start | [AI_DOCTOR_QUICK_START.md](docs/AI_DOCTOR_QUICK_START.md) |
+| Diagnostic rules | [DIAGNOSTIC_RULES.md](docs/DIAGNOSTIC_RULES.md) |
 | Roadmap | [ROADMAP.md](docs/ROADMAP.md) |
 | AI development team | [AI_TEAM.md](docs/AI_TEAM.md) |
 | Agent instructions | [AGENTS.md](AGENTS.md) |
