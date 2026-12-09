@@ -667,6 +667,48 @@ impl Store {
         storage(tx.commit())
     }
 
+    pub(super) fn doctor_queue(&self) -> Result<super::DoctorQueue> {
+        let (running, waiting, approval, interrupted, changed) = storage(self.conn.query_row(
+            &format!(
+                "SELECT count(*) FILTER(WHERE status='running'),
+             count(*) FILTER(WHERE status='waitingForQuota'),
+             count(*) FILTER(WHERE status='requiresConfirmation' AND NOT ({STALE_PASSPORT})),
+             count(*) FILTER(WHERE status='interrupted'),
+             count(*) FILTER(WHERE status IN ({EDITABLE}) AND {STALE_PASSPORT})
+             FROM scheduler_jobs j"
+            ),
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        ))?;
+        let checkpoint_run = storage(
+            self.conn
+                .query_row(
+                    "SELECT id FROM (SELECT id,error FROM scheduler_runs ORDER BY id DESC LIMIT 80)
+            WHERE error LIKE 'checkpoint%' ORDER BY id DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional(),
+        )?;
+        Ok(super::DoctorQueue {
+            running,
+            waiting,
+            approval,
+            interrupted,
+            changed,
+            checkpoint_run,
+            paused: Self::read_settings(&self.conn)?.paused,
+        })
+    }
+
     pub fn view(
         &self,
         quota: Option<Limits>,

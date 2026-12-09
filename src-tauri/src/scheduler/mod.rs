@@ -202,6 +202,88 @@ pub enum Quota {
     Exhausted,
 }
 
+struct DoctorQueue {
+    running: u32,
+    waiting: u32,
+    approval: u32,
+    interrupted: u32,
+    changed: u32,
+    checkpoint_run: Option<i64>,
+    paused: bool,
+}
+
+impl Scheduler {
+    pub fn doctor_checks(&self) -> Result<Vec<crate::doctor::Check>> {
+        use crate::doctor::{Category::Application, Check, Rule, Status};
+        let queue_state = db(self.store.as_ref().ok_or("storage")?, |store| {
+            store.doctor_queue()
+        })?;
+        let (limits, quota) = observe(&self.cache);
+        let available = self.adapter.available();
+        let mut queue = Check::new(
+            "scheduler",
+            Application,
+            Rule::Scheduler,
+            if available {
+                Status::Healthy
+            } else {
+                Status::Warning
+            },
+            "scheduler",
+        )
+        .number("running", u64::from(queue_state.running))
+        .number("waitingForQuota", u64::from(queue_state.waiting))
+        .number("paused", u64::from(queue_state.paused))
+        .number("executor", u64::from(available));
+        if queue_state.paused {
+            queue.status = Status::NotChecked;
+        }
+        let (rule, status) = match quota {
+            Quota::Unknown => (Rule::QuotaUnknown, Status::Unknown),
+            Quota::Exhausted => (Rule::QuotaExhausted, Status::Warning),
+            Quota::Available => (Rule::QuotaAvailable, Status::Healthy),
+        };
+        let mut quota_result =
+            Check::new("scheduler-quota", Application, rule, status, "scheduler");
+        if let Some(limits) = limits {
+            limits.add_doctor_evidence(&mut quota_result);
+        }
+        let mut result = vec![queue, quota_result];
+        for (id, rule, number) in [
+            (
+                "scheduler-context",
+                Rule::ContextChanged,
+                queue_state.changed,
+            ),
+            ("scheduler-approval", Rule::Approval, queue_state.approval),
+            (
+                "scheduler-interrupted",
+                Rule::Interrupted,
+                queue_state.interrupted,
+            ),
+        ] {
+            if number > 0 {
+                result.push(
+                    Check::new(id, Application, rule, Status::Warning, "scheduler")
+                        .number("affected", u64::from(number)),
+                );
+            }
+        }
+        if let Some(run) = queue_state.checkpoint_run {
+            let mut item = Check::new(
+                "scheduler-checkpoint",
+                Application,
+                Rule::Checkpoint,
+                Status::Warning,
+                "scheduler",
+            );
+            item.run = Some(run);
+            result.push(item);
+        }
+        Ok(result)
+    }
+}
+
 fn observe(cache: &ProviderCache) -> (Option<Limits>, Quota) {
     let quota = cache.latest().and_then(|sample| sample.scheduler_limits());
     let decision = quota

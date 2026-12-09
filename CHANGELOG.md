@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0-rc.1 (local candidate)
+
+- Added AI Doctor for on-demand AI tool and module diagnostics, passive MCP configuration inspection, and separately authorized loopback connectivity checks.
+- Added bounded local log classification, private diagnostic history, and reviewed Markdown and JSON reports with optional AI Passport saving.
+- Added a restricted AI Doctor summary to AI Connect.
+- Added consented localhost Streamable HTTP checks for MCP 2026-07-28 and classic 2025 revisions, with bounded JSON and SSE responses.
+- Added strict log-tail parsing and separate local MCP and upstream provider evidence for FreeLLMAPI.
+
 ## 0.3.0 (unreleased)
 
 - Added AI Passport with per-project memory, local full-text search, reviewed file imports, handoff and portable context export.

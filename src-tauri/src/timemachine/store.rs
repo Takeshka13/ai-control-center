@@ -23,6 +23,43 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub fn doctor_check(&self) -> crate::doctor::Check {
+        use crate::doctor::{Category::Application, Check, Rule, Status};
+        let mut check = Check::new(
+            "timeline",
+            Application,
+            Rule::Timeline,
+            Status::Unknown,
+            "timeline",
+        );
+        if let Ok(projects) = self.projects() {
+            let unavailable = projects.iter().filter(|project| !project.available).count();
+            check.status = if unavailable > 0 {
+                Status::Warning
+            } else {
+                Status::Healthy
+            };
+            check = check
+                .number("projects", projects.len() as u64)
+                .number("unavailableProjects", unavailable as u64);
+        }
+        if let Ok(bytes) = platform::free_space(&self.depot) {
+            check = check.number("freeBytes", bytes);
+        }
+        if let Ok(count) = self
+            .db
+            .query_row("SELECT count(*) FROM recovery", [], |row| {
+                row.get::<_, u32>(0)
+            })
+        {
+            check = check.number("recoveries", u64::from(count));
+            if count > 0 && check.status == Status::Healthy {
+                check.status = Status::Warning;
+            }
+        }
+        check
+    }
+
     pub fn passport_checkpoint(&self, project: &str, checkpoint: &str) -> bool {
         self.db
             .query_row(

@@ -773,6 +773,8 @@ struct McpResponse<'a> {
 #[derive(Deserialize)]
 struct FreeResponse<'a> {
     model: Option<&'a str>,
+    #[serde(alias = "requestedModel")]
+    requested_model: Option<&'a str>,
     usage: Option<FreeTokens>,
 }
 
@@ -794,7 +796,10 @@ impl Records {
         let Ok(event) = serde_json::from_str::<McpEvent<'_>>(raw.get()) else {
             return;
         };
-        if !event.invocation.server.eq_ignore_ascii_case("freellmapi") {
+        if !["freellmapi", "freellmapi-bridge"]
+            .iter()
+            .any(|name| event.invocation.server.eq_ignore_ascii_case(name))
+        {
             return;
         }
         let Ok(result) = serde_json::from_str::<McpResult<'_>>(event.result.get()) else {
@@ -842,14 +847,26 @@ impl Records {
                 } else {
                     Status::Unknown
                 };
-                let http_status = is_error
-                    .then(|| {
-                        response
-                            .and_then(|result| result.content)
-                            .or(result.error)
-                            .and_then(free_http_status)
-                    })
+                let error_content = is_error
+                    .then(|| response.and_then(|result| result.content).or(result.error))
                     .flatten();
+                let http_status = error_content.and_then(free_error_text).and_then(|text| {
+                    let code = text
+                        .strip_prefix("FreeLLMAPI inference failed (")?
+                        .split_once("):")?
+                        .0
+                        .parse::<u16>()
+                        .ok()?;
+                    (400..=599).contains(&code).then_some(code)
+                });
+                let diagnostic = error_content.and_then(free_error_text).and_then(|text| {
+                    use crate::doctor::Rule;
+                    if text.starts_with("FreeLLMAPI inference timed out") {
+                        Some(Rule::McpTimeout)
+                    } else {
+                        crate::doctor::classify_log(&format!("MCP {text}"))
+                    }
+                });
                 let duration_ms = event
                     .duration
                     .and_then(|duration| u64::try_from(duration.as_millis()).ok());
@@ -863,6 +880,8 @@ impl Records {
                     finished_at: at,
                     duration_ms,
                     http_status,
+                    diagnostic,
+                    auto: payload.as_ref().and_then(|data| data.requested_model) == Some("auto"),
                     tokens: payload
                         .and_then(|payload| payload.usage)
                         .map(|usage| super::Tokens {
@@ -886,19 +905,12 @@ impl Records {
     }
 }
 
-fn free_http_status(raw: &RawValue) -> Option<u16> {
-    // Only extract the provider's error prefix from an explicitly failed tool result.
+fn free_error_text(raw: &RawValue) -> Option<String> {
     let value: Value = serde_json::from_str(raw.get()).ok()?;
     let text = value
         .as_str()
         .or_else(|| value.get(0)?.get("text")?.as_str())?;
-    let code = text
-        .strip_prefix("FreeLLMAPI inference failed (")?
-        .split_once("):")?
-        .0
-        .parse::<u16>()
-        .ok()?;
-    (400..=599).contains(&code).then_some(code)
+    Some(text.chars().take(1024).collect())
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod background;
+mod doctor_commands;
 mod passport_commands;
 mod settings;
 mod state;
@@ -306,6 +307,9 @@ fn main() {
             app.manage(monitor);
             app.manage(connect.clone());
             app.manage(machine);
+            app.manage(doctor_commands::Doctor::new(
+                app.path().app_local_data_dir().ok(),
+            ));
             app.manage(passport_commands::Passport::new(
                 scheduler_directory.as_deref(),
                 connect,
@@ -338,6 +342,8 @@ fn main() {
             ai_scheduler,
             scheduler_summary,
             scheduler_next,
+            doctor_commands::ai_doctor,
+            doctor_commands::doctor_cancel,
             background::background,
             time_machine,
             passport_commands::passport,
@@ -355,6 +361,7 @@ fn main() {
     };
     app.run(|app, event| {
         if matches!(event, RunEvent::Exit) {
+            let _ = app.state::<doctor_commands::Doctor>().cancel();
             tauri::async_runtime::block_on(app.state::<Scheduler>().stop());
             app.state::<Monitor>().stop();
             app.state::<Machine>().stop();

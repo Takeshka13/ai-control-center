@@ -631,6 +631,21 @@ function App() {
                     <p>{present && frame.passport.updatedAt ? date.format(frame.passport.updatedAt) : present ? c.missing : c.stale}</p>
                   </article>
                 )}
+                {frame?.doctor && (
+                  <article className="mobile-card">
+                    <h2>AI Doctor</h2>
+                    <p>{!present ? c.stale : frame.doctor.attention
+                      ? (locale === "ru" ? "Требуется внимание" : "Needs attention")
+                      : frame.doctor.status === "healthy"
+                        ? (locale === "ru" ? "Проверки пройдены" : "Checks passed")
+                        : (locale === "ru" ? "Проверка неполная" : "Incomplete coverage")}</p>
+                    <dl>
+                      <div><dt>{locale === "ru" ? "Предупреждения" : "Warnings"}</dt><dd>{present ? number.format(frame.doctor.warnings) : "—"}</dd></div>
+                      <div><dt>{locale === "ru" ? "Ошибки" : "Errors"}</dt><dd>{present ? number.format(frame.doctor.errors) : "—"}</dd></div>
+                    </dl>
+                    {present && <p>{date.format(frame.doctor.checkedAt)}</p>}
+                  </article>
+                )}
                 <h2>{c.tools}</h2>
                 <div className="mobile-grid">
                   {tools.length ? (

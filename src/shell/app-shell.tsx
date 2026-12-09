@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Blocks,
@@ -46,6 +46,8 @@ import {
   sectionHref,
   type Section,
 } from "./navigation";
+
+const DoctorPage = lazy(() => import("@/modules/doctor/doctor"));
 
 const icons = {
   dashboard: LayoutDashboard,
@@ -245,6 +247,8 @@ export function AppShell() {
             <SchedulerPage locale={locale} />
           ) : section === "passport" ? (
             <PassportPage locale={locale} />
+          ) : section === "doctor" ? (
+            <Suspense fallback={null}><DoctorPage locale={locale} /></Suspense>
           ) : section === "settings" ? (
             <div className="scheduler-layout">
               <Settings application={application} />

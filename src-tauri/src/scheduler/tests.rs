@@ -86,6 +86,9 @@ fn passport_attachment_is_scoped_and_rechecked_during_claim_and_dispatch() {
     let view = store.view(None, Quota::Available, true).unwrap();
     assert!(view.jobs[0].passport_attached && view.jobs[0].passport_changed);
     assert_eq!(view.jobs[0].status, "requiresConfirmation");
+    let diagnostic = store.doctor_queue().unwrap();
+    assert_eq!(diagnostic.changed, 1);
+    assert_eq!(diagnostic.approval, 0);
     let updated = passport::build(&store.conn, "project", &spec).unwrap();
     job.passport = Some(Box::new(Approval {
         spec,

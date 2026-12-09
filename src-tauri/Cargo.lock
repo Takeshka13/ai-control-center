@@ -19,13 +19,14 @@ dependencies = [
 
 [[package]]
 name = "ai-control-center"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
  "futures-util",
  "getrandom 0.4.3",
+ "http-body-util",
  "hyper",
  "hyper-util",
  "if-addrs",

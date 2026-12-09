@@ -122,6 +122,8 @@ struct Inner {
     interval: AtomicU32,
     scheduler: Mutex<Summary>,
     passport: Mutex<Option<crate::passport::MobileSummary>>,
+    doctor: Mutex<Option<crate::doctor::MobileSummary>>,
+    last_bind_error: Mutex<Option<&'static str>>,
     notifier: Arc<RwLock<Option<Arc<crate::notices::Sink>>>>,
 }
 
@@ -150,6 +152,8 @@ impl Connect {
             interval: AtomicU32::new(interval),
             scheduler: Mutex::new(Summary::default()),
             passport: Mutex::new(None),
+            doctor: Mutex::new(None),
+            last_bind_error: Mutex::new(None),
             notifier: Arc::default(),
         }))
     }
@@ -226,12 +230,15 @@ impl Connect {
         let listener = TcpListener::bind(SocketAddrV4::new(network.ip, port))
             .await
             .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::AddrInUse {
+                let code = if error.kind() == std::io::ErrorKind::AddrInUse {
                     "port_busy"
                 } else {
                     "bind"
-                }
+                };
+                *lock(&self.0.last_bind_error) = Some(code);
+                code
             })?;
+        *lock(&self.0.last_bind_error) = None;
         let std::net::SocketAddr::V4(address) = listener.local_addr().map_err(|_| "bind")? else {
             return Err("bind");
         };
@@ -318,12 +325,14 @@ impl Connect {
         if let Some(shared) = self.shared() {
             let summary = lock(&self.0.scheduler);
             let passport = lock(&self.0.passport);
+            let doctor = lock(&self.0.doctor);
             let mut feed = lock(&shared.feed);
             feed.scheduler(*summary);
             feed.passport(*passport);
             feed.seed(
                 system,
                 providers,
+                *doctor,
                 self.0.interval.load(Ordering::Relaxed),
                 now_ms(),
                 &shared.frames,
@@ -364,6 +373,45 @@ impl Connect {
                 &shared.frames,
             );
         }
+    }
+
+    pub fn publish_doctor(&self, summary: Option<crate::doctor::MobileSummary>) {
+        let mut current = lock(&self.0.doctor);
+        *current = summary;
+        if let Some(shared) = self.shared() {
+            let mut feed = lock(&shared.feed);
+            feed.doctor(summary);
+            feed.publish(
+                None,
+                None,
+                self.0.interval.load(Ordering::Relaxed),
+                now_ms(),
+                &shared.frames,
+            );
+        }
+    }
+
+    pub fn doctor_checks(&self) -> Vec<crate::doctor::Check> {
+        use crate::doctor::{Category::Application, Check, Rule, Status};
+        let current = self.status();
+        let error = *lock(&self.0.last_bind_error);
+        let (rule, status) = match (current.running, current.storage_available, error) {
+            (true, _, _) => (Rule::Connect, Status::Healthy),
+            (_, _, Some("port_busy")) => (Rule::Port, Status::Error),
+            (_, false, _) | (_, _, Some(_)) => (Rule::Connect, Status::Warning),
+            _ => (Rule::Connect, Status::NotChecked),
+        };
+        let mut check = Check::new("connect", Application, rule, status, "connect")
+            .number("pending", current.pending.len() as u64)
+            .number("sessions", current.active_sessions as u64)
+            .number(
+                "configuredInterface",
+                u64::from(current.preferred_ip.is_some()),
+            );
+        if let Some(port) = current.port {
+            check = check.number("port", u64::from(port));
+        }
+        vec![check]
     }
 
     pub fn set_notifier(&self, notifier: Arc<crate::notices::Sink>) {
